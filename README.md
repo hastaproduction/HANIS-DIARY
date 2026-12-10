@@ -34,3 +34,5 @@ npx expo start
 ```
 
 > Le projet est en cours de développement. Les fonctions de sécurité PIN/empreinte, photos, audio, calendrier et lettres enregistrables seront ajoutées et testées dans les prochaines étapes.
+
+<!-- Build workflow trigger: updated after workflow configuration fix. -->
