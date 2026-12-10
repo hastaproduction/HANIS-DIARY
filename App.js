@@ -22,6 +22,11 @@ export default function App() {
   const [pinConfirm, setPinConfirm] = useState('');
   const [savedPin, setSavedPin] = useState('');
   const [biometricAvailable, setBiometricAvailable] = useState(false);
+  const [goals, setGoals] = useState([]);
+  const [goalDraft, setGoalDraft] = useState('');
+  const [letterTitle, setLetterTitle] = useState('');
+  const [letterDraft, setLetterDraft] = useState('');
+  const [letters, setLetters] = useState([]);
 
   useEffect(() => {
     const prepareSecurity = async () => {
@@ -84,9 +89,21 @@ export default function App() {
   };
 
   useEffect(() => {
-    AsyncStorage.getItem('hanis_diary_entries').then(value => {
-      if (value) setEntries(JSON.parse(value));
-    }).catch(() => {});
+    const loadPersonalData = async () => {
+      try {
+        const [entryData, goalData, letterData] = await Promise.all([
+          AsyncStorage.getItem('hanis_diary_entries'),
+          AsyncStorage.getItem('hanis_diary_goals'),
+          AsyncStorage.getItem('hanis_diary_letters')
+        ]);
+        if (entryData) setEntries(JSON.parse(entryData));
+        if (goalData) setGoals(JSON.parse(goalData));
+        if (letterData) setLetters(JSON.parse(letterData));
+      } catch (error) {
+        Alert.alert('Données', 'Certaines données enregistrées n’ont pas pu être chargées.');
+      }
+    };
+    loadPersonalData();
   }, []);
 
   const saveEntry = async () => {
@@ -100,6 +117,42 @@ export default function App() {
     setDraft('');
     setTitle('');
     Alert.alert('Enregistré', 'Ton souvenir est conservé sur ce téléphone.');
+  };
+
+  const addGoal = async () => {
+    if (!goalDraft.trim()) {
+      Alert.alert('Objectif vide', 'Écris un objectif avant de l’ajouter.');
+      return;
+    }
+    const next = [{ id: String(Date.now()), text: goalDraft.trim(), done: false, date: new Date().toLocaleDateString('fr-FR') }, ...goals];
+    setGoals(next);
+    await AsyncStorage.setItem('hanis_diary_goals', JSON.stringify(next));
+    setGoalDraft('');
+  };
+
+  const toggleGoal = async (id) => {
+    const next = goals.map(goal => goal.id === id ? { ...goal, done: !goal.done } : goal);
+    setGoals(next);
+    await AsyncStorage.setItem('hanis_diary_goals', JSON.stringify(next));
+  };
+
+  const deleteGoal = async (id) => {
+    const next = goals.filter(goal => goal.id !== id);
+    setGoals(next);
+    await AsyncStorage.setItem('hanis_diary_goals', JSON.stringify(next));
+  };
+
+  const saveLetter = async () => {
+    if (!letterDraft.trim()) {
+      Alert.alert('Lettre vide', 'Écris quelques mots avant d’enregistrer.');
+      return;
+    }
+    const next = [{ id: String(Date.now()), title: letterTitle.trim() || 'À mon futur moi', text: letterDraft.trim(), date: new Date().toLocaleDateString('fr-FR') }, ...letters];
+    setLetters(next);
+    await AsyncStorage.setItem('hanis_diary_letters', JSON.stringify(next));
+    setLetterTitle('');
+    setLetterDraft('');
+    Alert.alert('Lettre conservée', 'Ta lettre est enregistrée sur ce téléphone.');
   };
 
   const filteredStories = stories.filter(item => (item.title + ' ' + item.category + ' ' + item.text).toLowerCase().includes(search.toLowerCase()));
@@ -168,8 +221,51 @@ export default function App() {
     </ScrollView>
   );
 
-  const renderDreams = () => <ScrollView contentContainerStyle={styles.content}><Header subtitle="Tes rêves méritent une place dans ta vie." /><View style={styles.welcome}><Text style={styles.welcomeTitle}>Tes rêves commencent par une intention.</Text><Text style={styles.body}>Note tes objectifs, tes projets et les petites étapes qui te rapprochent de ce que tu souhaites accomplir.</Text></View><Text style={styles.empty}>La rubrique objectifs et projets sera enrichie dans les prochaines étapes.</Text></ScrollView>;
-  const renderLetters = () => <ScrollView contentContainerStyle={styles.content}><Header subtitle="Quelques mots pour la personne que tu deviendras." /><View style={styles.welcome}><Text style={styles.welcomeTitle}>Une lettre à mon futur moi</Text><Text style={styles.body}>Écris tes espoirs, tes promesses et les choses que tu veux te rappeler dans quelques mois ou quelques années.</Text><Pressable style={styles.primaryButton} onPress={() => setTab('Journal')}><Text style={styles.primaryText}>Commencer ma lettre →</Text></Pressable></View></ScrollView>;
+  const renderDreams = () => (
+    <ScrollView contentContainerStyle={styles.content}>
+      <Header subtitle="Tes rêves méritent une place dans ta vie." />
+      <View style={styles.welcome}>
+        <Text style={styles.welcomeTitle}>Un rêve devient un projet quand tu fais le premier pas.</Text>
+        <Text style={styles.body}>Note ce que tu souhaites accomplir, puis avance à ton rythme. Chaque objectif peut être coché lorsqu’il est réalisé.</Text>
+      </View>
+      <Text style={styles.sectionTitle}>Ajouter un objectif</Text>
+      <TextInput value={goalDraft} onChangeText={setGoalDraft} placeholder="Ex. Lire un livre, apprendre une compétence..." placeholderTextColor="#A98796" style={styles.input} />
+      <Pressable style={styles.primaryButton} onPress={addGoal}><Text style={styles.primaryText}>Ajouter à mes rêves +</Text></Pressable>
+      <View style={styles.goalSummary}><Text style={styles.goalSummaryText}>{goals.filter(g => g.done).length} réalisé(s) sur {goals.length} objectif(s)</Text></View>
+      <Text style={styles.sectionTitle}>Mes objectifs</Text>
+      {goals.length === 0 ? <Text style={styles.empty}>Tes objectifs apparaîtront ici. Commence par en ajouter un, même tout petit. 🌱</Text> : goals.map(goal => (
+        <View key={goal.id} style={styles.goalCard}>
+          <Pressable style={styles.goalMain} onPress={() => toggleGoal(goal.id)}>
+            <Text style={styles.goalCheck}>{goal.done ? '☑' : '○'}</Text>
+            <View style={{flex:1}}><Text style={[styles.goalText, goal.done && styles.goalDone]}>{goal.text}</Text><Text style={styles.entryDate}>Ajouté le {goal.date}</Text></View>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Supprimer cet objectif" onPress={() => deleteGoal(goal.id)} style={styles.deleteButton}><Text style={styles.deleteText}>Supprimer</Text></Pressable>
+        </View>
+      ))}
+    </ScrollView>
+  );
+
+  const renderLetters = () => (
+    <ScrollView contentContainerStyle={styles.content}>
+      <Header subtitle="Quelques mots pour la personne que tu deviendras." />
+      <View style={styles.welcome}>
+        <Text style={styles.welcomeTitle}>Une lettre à mon futur moi 💌</Text>
+        <Text style={styles.body}>Écris tes espoirs, tes promesses et ce que tu souhaites ne jamais oublier. Tes lettres resteront privées sur ce téléphone.</Text>
+      </View>
+      <Text style={styles.sectionTitle}>Écrire une nouvelle lettre</Text>
+      <TextInput value={letterTitle} onChangeText={setLetterTitle} placeholder="Titre de ma lettre (facultatif)" placeholderTextColor="#A98796" style={styles.input} />
+      <TextInput value={letterDraft} onChangeText={setLetterDraft} placeholder="Cher moi du futur...\n\nAujourd'hui, je veux te dire..." placeholderTextColor="#A98796" multiline textAlignVertical="top" style={[styles.input, styles.textArea]} />
+      <Pressable style={styles.primaryButton} onPress={saveLetter}><Text style={styles.primaryText}>Conserver ma lettre</Text></Pressable>
+      <Text style={styles.sectionTitle}>Mes lettres conservées</Text>
+      {letters.length === 0 ? <Text style={styles.empty}>Tu n’as pas encore écrit de lettre. La première t’attend. 🌷</Text> : letters.map(letter => (
+        <View key={letter.id} style={styles.entryCard}>
+          <Text style={styles.entryDate}>{letter.date}</Text>
+          <Text style={styles.cardTitle}>{letter.title}</Text>
+          <Text style={styles.body}>{letter.text}</Text>
+        </View>
+      ))}
+    </ScrollView>
+  );
 
   const screens = {'Accueil':renderHome, 'Journal':renderJournal, 'Motivation':renderMotivation, 'Humeur':renderMood, 'Mes rêves':renderDreams, 'Lettres':renderLetters};
   if (authMode !== 'unlocked') {
@@ -248,5 +344,6 @@ const styles = StyleSheet.create({
   featureCard:{flexDirection:'row',alignItems:'center',gap:12,backgroundColor:'#FFFFFF',padding:17,borderRadius:19,borderWidth:1,borderColor:'#F2DFE7'},featureIcon:{fontSize:30},cardTitle:{fontSize:15,fontWeight:'800',color:'#63364A',marginTop:3},arrow:{fontSize:27,color:'#C17F9D',paddingHorizontal:5},sectionTitle:{fontSize:18,fontWeight:'800',color:'#63364A',marginTop:23,marginBottom:13},quickGrid:{flexDirection:'row',flexWrap:'wrap',gap:10},quick:{width:'48%',backgroundColor:'#FFFFFF',borderRadius:17,padding:17,borderWidth:1,borderColor:'#F2DFE7'},quickIcon:{fontSize:23},quickText:{fontSize:12,fontWeight:'700',color:DEEP,marginTop:7},
   input:{backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#EED5E0',borderRadius:15,padding:15,color:'#593A49',fontSize:14,marginBottom:12},textArea:{minHeight:155},empty:{color:'#987080',fontSize:13,lineHeight:21,backgroundColor:'#FFFFFF',padding:18,borderRadius:16,marginTop:8},entryCard:{backgroundColor:'#FFFFFF',padding:17,borderRadius:17,marginBottom:12,borderWidth:1,borderColor:'#F2DFE7'},entryDate:{fontSize:10,color:'#B17D94',fontWeight:'700',marginBottom:5},
   motivationBanner:{backgroundColor:PINK,borderRadius:22,padding:20,marginBottom:18},bannerEmoji:{fontSize:28},bannerTitle:{fontSize:21,fontWeight:'800',color:'#63364A',marginTop:8},count:{fontSize:11,color:'#A27A8B',marginBottom:10,fontWeight:'700'},storyCard:{flexDirection:'row',alignItems:'center',gap:12,backgroundColor:'#FFFFFF',padding:14,borderRadius:17,marginBottom:10,borderWidth:1,borderColor:'#F2DFE7'},storyNumber:{width:42,height:42,borderRadius:14,backgroundColor:PINK,alignItems:'center',justifyContent:'center'},storyNumberText:{fontSize:14,fontWeight:'900',color:DEEP},category:{fontSize:9,fontWeight:'900',letterSpacing:1.2,color:'#B36F8C'},moodGrid:{flexDirection:'row',flexWrap:'wrap',gap:10},moodOption:{width:'31%',backgroundColor:'#FFFFFF',borderRadius:16,padding:13,alignItems:'center',borderWidth:1,borderColor:'#F2DFE7'},moodSelected:{backgroundColor:PINK,borderColor:'#D88EAC'},moodEmoji:{fontSize:27},nav:{flexDirection:'row',justifyContent:'space-around',backgroundColor:'#FFFFFF',paddingTop:10,paddingBottom:9,borderTopWidth:1,borderColor:'#F1DFE7'},navItem:{alignItems:'center',minWidth:55},navIcon:{fontSize:20,color:'#B99AA8'},navLabel:{fontSize:9,color:'#A78A98',marginTop:3},navActive:{color:DEEP,fontWeight:'900'},
+  goalSummary:{backgroundColor:'#F7DCE7',padding:13,borderRadius:14,marginTop:14},goalSummaryText:{color:'#7D4059',fontWeight:'800',fontSize:12,textAlign:'center'},goalCard:{backgroundColor:'#FFFFFF',padding:15,borderRadius:17,marginBottom:10,borderWidth:1,borderColor:'#F2DFE7'},goalMain:{flexDirection:'row',alignItems:'center',gap:12},goalCheck:{fontSize:25,color:'#7D4059',width:30,textAlign:'center'},goalText:{fontSize:14,lineHeight:21,color:'#63364A',fontWeight:'700',flex:1},goalDone:{textDecorationLine:'line-through',color:'#A98796'},deleteButton:{alignSelf:'flex-end',paddingVertical:8,paddingHorizontal:10,marginTop:5},deleteText:{fontSize:11,color:'#B36F8C',fontWeight:'700'},
   modalBackdrop:{flex:1,backgroundColor:'rgba(50,20,35,0.35)',justifyContent:'flex-end'},modalSheet:{backgroundColor:PALE,borderTopLeftRadius:28,borderTopRightRadius:28,padding:23,maxHeight:'88%',minHeight:'65%'},close:{alignSelf:'flex-end',padding:8},closeText:{color:DEEP,fontWeight:'700'},storyTitle:{fontSize:27,fontWeight:'900',color:'#63364A',marginTop:12,marginBottom:17},storyText:{fontSize:16,lineHeight:29,color:'#634B57'},endNote:{fontSize:14,fontWeight:'700',color:DEEP,marginTop:24,marginBottom:30}
 });
