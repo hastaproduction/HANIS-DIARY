@@ -1,0 +1,132 @@
+import React, { useEffect, useState } from 'react';
+import { SafeAreaView, View, Text, TextInput, Pressable, ScrollView, StyleSheet, StatusBar, Modal, Alert } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { stories } from './src/stories';
+
+const PINK = '#F7DCE7';
+const DEEP = '#7D4059';
+const PALE = '#FFF7FA';
+
+export default function App() {
+  const [tab, setTab] = useState('Accueil');
+  const [entries, setEntries] = useState([]);
+  const [draft, setDraft] = useState('');
+  const [title, setTitle] = useState('');
+  const [selectedStory, setSelectedStory] = useState(null);
+  const [search, setSearch] = useState('');
+  const [mood, setMood] = useState('');
+
+  useEffect(() => {
+    AsyncStorage.getItem('hanis_diary_entries').then(value => {
+      if (value) setEntries(JSON.parse(value));
+    }).catch(() => {});
+  }, []);
+
+  const saveEntry = async () => {
+    if (!draft.trim()) {
+      Alert.alert('Petit rappel', 'Écris quelques mots avant d’enregistrer.');
+      return;
+    }
+    const next = [{ id: String(Date.now()), title: title.trim() || 'Mon journal', text: draft.trim(), date: new Date().toLocaleDateString('fr-FR') }, ...entries];
+    setEntries(next);
+    await AsyncStorage.setItem('hanis_diary_entries', JSON.stringify(next));
+    setDraft('');
+    setTitle('');
+    Alert.alert('Enregistré', 'Ton souvenir est conservé sur ce téléphone.');
+  };
+
+  const filteredStories = stories.filter(item => (item.title + ' ' + item.category + ' ' + item.text).toLowerCase().includes(search.toLowerCase()));
+
+  const Header = ({ subtitle }) => (
+    <View style={styles.header}>
+      <Text style={styles.brand}>HANI'S DIARY</Text>
+      <Text style={styles.subtitle}>{subtitle}</Text>
+      <Text style={styles.flower}>✿</Text>
+    </View>
+  );
+
+  const renderHome = () => (
+    <ScrollView contentContainerStyle={styles.content}>
+      <Header subtitle="Ton jardin secret, tes souvenirs, tes rêves." />
+      <View style={styles.welcome}>
+        <Text style={styles.eyebrow}>BIENVENUE DANS TON ESPACE</Text>
+        <Text style={styles.welcomeTitle}>Chaque jour mérite{ '\n' }une belle page.</Text>
+        <Text style={styles.body}>Prends un instant pour toi. Écris, garde tes souvenirs et rappelle-toi tout le chemin que tu as parcouru.</Text>
+        <Pressable style={styles.primaryButton} onPress={() => setTab('Journal')}><Text style={styles.primaryText}>Écrire dans mon journal  →</Text></Pressable>
+      </View>
+      <View style={styles.statRow}>
+        <View style={styles.stat}><Text style={styles.statNumber}>{entries.length}</Text><Text style={styles.statLabel}>Souvenirs</Text></View>
+        <View style={styles.stat}><Text style={styles.statNumber}>30</Text><Text style={styles.statLabel}>Histoires inspirantes</Text></View>
+      </View>
+      <Pressable style={styles.featureCard} onPress={() => setTab('Motivation')}>
+        <Text style={styles.featureIcon}>🌷</Text><View style={{flex:1}}><Text style={styles.cardTitle}>Une dose de motivation</Text><Text style={styles.body}>Découvre 30 histoires pour nourrir ton courage et ton espoir.</Text></View><Text style={styles.arrow}>›</Text>
+      </Pressable>
+      <Text style={styles.sectionTitle}>Ton espace personnel</Text>
+      <View style={styles.quickGrid}>
+        {['Journal','Humeur','Mes rêves','Lettres'].map((name, i) => <Pressable key={name} style={styles.quick} onPress={() => setTab(name)}><Text style={styles.quickIcon}>{['📖','🌈','✨','💌'][i]}</Text><Text style={styles.quickText}>{name}</Text></Pressable>)}
+      </View>
+    </ScrollView>
+  );
+
+  const renderJournal = () => (
+    <ScrollView contentContainerStyle={styles.content}>
+      <Header subtitle="Les mots que tu gardes pour toi." />
+      <Text style={styles.sectionTitle}>Nouvelle page</Text>
+      <TextInput value={title} onChangeText={setTitle} placeholder="Donne un titre à ta journée..." placeholderTextColor="#A98796" style={styles.input} />
+      <TextInput value={draft} onChangeText={setDraft} placeholder="Raconte ta journée, tes pensées, tes petites victoires..." placeholderTextColor="#A98796" multiline textAlignVertical="top" style={[styles.input, styles.textArea]} />
+      <Pressable style={styles.primaryButton} onPress={saveEntry}><Text style={styles.primaryText}>Enregistrer mon souvenir</Text></Pressable>
+      <Text style={styles.sectionTitle}>Mes pages précédentes</Text>
+      {entries.length === 0 ? <Text style={styles.empty}>Tes écrits apparaîtront ici. Ta première page t'attend.</Text> : entries.map(item => <View key={item.id} style={styles.entryCard}><Text style={styles.entryDate}>{item.date}</Text><Text style={styles.cardTitle}>{item.title}</Text><Text style={styles.body}>{item.text}</Text></View>)}
+    </ScrollView>
+  );
+
+  const renderMotivation = () => (
+    <ScrollView contentContainerStyle={styles.content}>
+      <Header subtitle="Trente petites histoires pour te rappeler ta force." />
+      <View style={styles.motivationBanner}><Text style={styles.bannerEmoji}>🌸</Text><Text style={styles.bannerTitle}>Un pas après l'autre.</Text><Text style={styles.body}>Choisis une histoire, prends le temps de la lire et garde la pensée qui te parle.</Text></View>
+      <TextInput value={search} onChangeText={setSearch} placeholder="Rechercher une histoire ou un thème..." placeholderTextColor="#A98796" style={styles.input} />
+      <Text style={styles.count}>{filteredStories.length} histoire(s) à découvrir</Text>
+      {filteredStories.map((item, index) => <Pressable key={item.id} style={styles.storyCard} onPress={() => setSelectedStory(item)}>
+        <View style={styles.storyNumber}><Text style={styles.storyNumberText}>{String(item.id).padStart(2,'0')}</Text></View>
+        <View style={{flex:1}}><Text style={styles.category}>{item.category.toUpperCase()}</Text><Text style={styles.cardTitle}>{item.title}</Text><Text style={styles.body} numberOfLines={2}>{item.text}</Text></View><Text style={styles.arrow}>›</Text>
+      </Pressable>)}
+    </ScrollView>
+  );
+
+  const renderMood = () => (
+    <ScrollView contentContainerStyle={styles.content}><Header subtitle="Accueille tes émotions avec douceur." />
+      <Text style={styles.sectionTitle}>Comment te sens-tu aujourd'hui ?</Text>
+      <View style={styles.moodGrid}>{[{e:'😊',t:'Heureuse'},{e:'🥰',t:'Reconnaissante'},{e:'😌',t:'Paisible'},{e:'😔',t:'Triste'},{e:'😣',t:'Stressée'},{e:'😴',t:'Fatiguée'}].map(x => <Pressable key={x.t} onPress={() => {setMood(x.t); Alert.alert('Humeur notée', 'Tu te sens : '+x.t);}} style={[styles.moodOption, mood===x.t && styles.moodSelected]}><Text style={styles.moodEmoji}>{x.e}</Text><Text style={styles.quickText}>{x.t}</Text></Pressable>)}</View>
+      <Text style={styles.body}>Toutes les émotions ont leur place ici. Tu peux les reconnaître sans te juger.</Text>
+    </ScrollView>
+  );
+
+  const renderDreams = () => <ScrollView contentContainerStyle={styles.content}><Header subtitle="Tes rêves méritent une place dans ta vie." /><View style={styles.welcome}><Text style={styles.welcomeTitle}>Tes rêves commencent par une intention.</Text><Text style={styles.body}>Note tes objectifs, tes projets et les petites étapes qui te rapprochent de ce que tu souhaites accomplir.</Text></View><Text style={styles.empty}>La rubrique objectifs et projets sera enrichie dans les prochaines étapes.</Text></ScrollView>;
+  const renderLetters = () => <ScrollView contentContainerStyle={styles.content}><Header subtitle="Quelques mots pour la personne que tu deviendras." /><View style={styles.welcome}><Text style={styles.welcomeTitle}>Une lettre à mon futur moi</Text><Text style={styles.body}>Écris tes espoirs, tes promesses et les choses que tu veux te rappeler dans quelques mois ou quelques années.</Text><Pressable style={styles.primaryButton} onPress={() => setTab('Journal')}><Text style={styles.primaryText}>Commencer ma lettre →</Text></Pressable></View></ScrollView>;
+
+  const screens = {'Accueil':renderHome, 'Journal':renderJournal, 'Motivation':renderMotivation, 'Humeur':renderMood, 'Mes rêves':renderDreams, 'Lettres':renderLetters};
+  return (
+    <SafeAreaView style={styles.safe}>
+      <StatusBar barStyle="dark-content" backgroundColor={PALE} />
+      <View style={styles.main}>{screens[tab]()}</View>
+      <View style={styles.nav}>{[{n:'Accueil',i:'⌂'},{n:'Journal',i:'▤'},{n:'Motivation',i:'✿'},{n:'Humeur',i:'♡'},{n:'Mes rêves',i:'✧'}].map(x => <Pressable key={x.n} onPress={() => setTab(x.n)} style={styles.navItem}><Text style={[styles.navIcon, tab===x.n && styles.navActive]}>{x.i}</Text><Text style={[styles.navLabel, tab===x.n && styles.navActive]}>{x.n}</Text></Pressable>)}</View>
+      <Modal visible={!!selectedStory} animationType="slide" transparent onRequestClose={() => setSelectedStory(null)}>
+        <View style={styles.modalBackdrop}><View style={styles.modalSheet}>
+          <Pressable style={styles.close} onPress={() => setSelectedStory(null)}><Text style={styles.closeText}>Fermer ✕</Text></Pressable>
+          {selectedStory && <ScrollView><Text style={styles.category}>{selectedStory.category.toUpperCase()} · HISTOIRE {selectedStory.id}/30</Text><Text style={styles.storyTitle}>{selectedStory.title}</Text><Text style={styles.storyText}>{selectedStory.text}</Text><Text style={styles.endNote}>Garde cette pensée près de ton cœur. 🌷</Text></ScrollView>}
+        </View></View>
+      </Modal>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe:{flex:1,backgroundColor:PALE}, main:{flex:1}, content:{padding:20,paddingBottom:30},
+  header:{paddingTop:18,paddingBottom:22,position:'relative'}, brand:{fontSize:22,fontWeight:'900',letterSpacing:2,color:DEEP}, subtitle:{fontSize:13,color:'#987080',marginTop:6}, flower:{position:'absolute',right:4,top:12,fontSize:34,color:'#D88EAC'},
+  welcome:{backgroundColor:PINK,borderRadius:25,padding:22,marginBottom:18}, eyebrow:{fontSize:10,fontWeight:'800',letterSpacing:1.5,color:DEEP}, welcomeTitle:{fontSize:27,fontWeight:'800',color:'#63364A',marginTop:10,lineHeight:34}, body:{fontSize:13,lineHeight:21,color:'#806675',marginTop:7}, primaryButton:{backgroundColor:DEEP,padding:15,borderRadius:15,alignItems:'center',marginTop:17}, primaryText:{color:'#FFFFFF',fontWeight:'700',fontSize:14},
+  statRow:{flexDirection:'row',gap:12,marginBottom:18}, stat:{flex:1,backgroundColor:'#FFFFFF',borderRadius:18,padding:16,borderWidth:1,borderColor:'#F2DFE7'},statNumber:{fontSize:25,fontWeight:'800',color:DEEP},statLabel:{fontSize:11,color:'#987080',marginTop:3},
+  featureCard:{flexDirection:'row',alignItems:'center',gap:12,backgroundColor:'#FFFFFF',padding:17,borderRadius:19,borderWidth:1,borderColor:'#F2DFE7'},featureIcon:{fontSize:30},cardTitle:{fontSize:15,fontWeight:'800',color:'#63364A',marginTop:3},arrow:{fontSize:27,color:'#C17F9D',paddingHorizontal:5},sectionTitle:{fontSize:18,fontWeight:'800',color:'#63364A',marginTop:23,marginBottom:13},quickGrid:{flexDirection:'row',flexWrap:'wrap',gap:10},quick:{width:'48%',backgroundColor:'#FFFFFF',borderRadius:17,padding:17,borderWidth:1,borderColor:'#F2DFE7'},quickIcon:{fontSize:23},quickText:{fontSize:12,fontWeight:'700',color:DEEP,marginTop:7},
+  input:{backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#EED5E0',borderRadius:15,padding:15,color:'#593A49',fontSize:14,marginBottom:12},textArea:{minHeight:155},empty:{color:'#987080',fontSize:13,lineHeight:21,backgroundColor:'#FFFFFF',padding:18,borderRadius:16,marginTop:8},entryCard:{backgroundColor:'#FFFFFF',padding:17,borderRadius:17,marginBottom:12,borderWidth:1,borderColor:'#F2DFE7'},entryDate:{fontSize:10,color:'#B17D94',fontWeight:'700',marginBottom:5},
+  motivationBanner:{backgroundColor:PINK,borderRadius:22,padding:20,marginBottom:18},bannerEmoji:{fontSize:28},bannerTitle:{fontSize:21,fontWeight:'800',color:'#63364A',marginTop:8},count:{fontSize:11,color:'#A27A8B',marginBottom:10,fontWeight:'700'},storyCard:{flexDirection:'row',alignItems:'center',gap:12,backgroundColor:'#FFFFFF',padding:14,borderRadius:17,marginBottom:10,borderWidth:1,borderColor:'#F2DFE7'},storyNumber:{width:42,height:42,borderRadius:14,backgroundColor:PINK,alignItems:'center',justifyContent:'center'},storyNumberText:{fontSize:14,fontWeight:'900',color:DEEP},category:{fontSize:9,fontWeight:'900',letterSpacing:1.2,color:'#B36F8C'},moodGrid:{flexDirection:'row',flexWrap:'wrap',gap:10},moodOption:{width:'31%',backgroundColor:'#FFFFFF',borderRadius:16,padding:13,alignItems:'center',borderWidth:1,borderColor:'#F2DFE7'},moodSelected:{backgroundColor:PINK,borderColor:'#D88EAC'},moodEmoji:{fontSize:27},nav:{flexDirection:'row',justifyContent:'space-around',backgroundColor:'#FFFFFF',paddingTop:10,paddingBottom:9,borderTopWidth:1,borderColor:'#F1DFE7'},navItem:{alignItems:'center',minWidth:55},navIcon:{fontSize:20,color:'#B99AA8'},navLabel:{fontSize:9,color:'#A78A98',marginTop:3},navActive:{color:DEEP,fontWeight:'900'},
+  modalBackdrop:{flex:1,backgroundColor:'rgba(50,20,35,0.35)',justifyContent:'flex-end'},modalSheet:{backgroundColor:PALE,borderTopLeftRadius:28,borderTopRightRadius:28,padding:23,maxHeight:'88%',minHeight:'65%'},close:{alignSelf:'flex-end',padding:8},closeText:{color:DEEP,fontWeight:'700'},storyTitle:{fontSize:27,fontWeight:'900',color:'#63364A',marginTop:12,marginBottom:17},storyText:{fontSize:16,lineHeight:29,color:'#634B57'},endNote:{fontSize:14,fontWeight:'700',color:DEEP,marginTop:24,marginBottom:30}
+});
