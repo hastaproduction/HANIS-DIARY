@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { SafeAreaView, View, Text, TextInput, Pressable, ScrollView, StyleSheet, StatusBar, Modal, Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
+import * as LocalAuthentication from 'expo-local-authentication';
 import { stories } from './src/stories';
 
 const PINK = '#F7DCE7';
@@ -15,6 +17,71 @@ export default function App() {
   const [selectedStory, setSelectedStory] = useState(null);
   const [search, setSearch] = useState('');
   const [mood, setMood] = useState('');
+  const [authMode, setAuthMode] = useState('loading');
+  const [pinInput, setPinInput] = useState('');
+  const [pinConfirm, setPinConfirm] = useState('');
+  const [savedPin, setSavedPin] = useState('');
+  const [biometricAvailable, setBiometricAvailable] = useState(false);
+
+  useEffect(() => {
+    const prepareSecurity = async () => {
+      try {
+        const storedPin = await SecureStore.getItemAsync('hanis_diary_pin');
+        setSavedPin(storedPin || '');
+        setAuthMode(storedPin ? 'unlock' : 'setup');
+        const hardware = await LocalAuthentication.hasHardwareAsync();
+        const enrolled = await LocalAuthentication.isEnrolledAsync();
+        setBiometricAvailable(hardware && enrolled);
+      } catch (error) {
+        setAuthMode('setup');
+      }
+    };
+    prepareSecurity();
+  }, []);
+
+  const submitPin = async () => {
+    if (!/^\\d{4}$/.test(pinInput)) {
+      Alert.alert('Code invalide', 'Entre exactement 4 chiffres.');
+      return;
+    }
+    if (authMode === 'setup') {
+      if (pinInput !== pinConfirm) {
+        Alert.alert('Codes différents', 'Les deux codes ne correspondent pas.');
+        setPinConfirm('');
+        return;
+      }
+      try {
+        await SecureStore.setItemAsync('hanis_diary_pin', pinInput);
+        setSavedPin(pinInput);
+        setAuthMode('unlocked');
+        setPinInput('');
+        setPinConfirm('');
+      } catch (error) {
+        Alert.alert('Erreur', 'Impossible d’enregistrer le code sur ce téléphone.');
+      }
+      return;
+    }
+    if (pinInput === savedPin) {
+      setAuthMode('unlocked');
+      setPinInput('');
+    } else {
+      setPinInput('');
+      Alert.alert('Code incorrect', 'Réessaie avec ton code PIN.');
+    }
+  };
+
+  const unlockWithBiometrics = async () => {
+    try {
+      const result = await LocalAuthentication.authenticateAsync({
+        promptMessage: 'Déverrouiller HANI\'S DIARY',
+        cancelLabel: 'Utiliser mon code PIN',
+        disableDeviceFallback: true
+      });
+      if (result.success) setAuthMode('unlocked');
+    } catch (error) {
+      Alert.alert('Indisponible', 'Le déverrouillage biométrique n’est pas disponible.');
+    }
+  };
 
   useEffect(() => {
     AsyncStorage.getItem('hanis_diary_entries').then(value => {
@@ -105,6 +172,51 @@ export default function App() {
   const renderLetters = () => <ScrollView contentContainerStyle={styles.content}><Header subtitle="Quelques mots pour la personne que tu deviendras." /><View style={styles.welcome}><Text style={styles.welcomeTitle}>Une lettre à mon futur moi</Text><Text style={styles.body}>Écris tes espoirs, tes promesses et les choses que tu veux te rappeler dans quelques mois ou quelques années.</Text><Pressable style={styles.primaryButton} onPress={() => setTab('Journal')}><Text style={styles.primaryText}>Commencer ma lettre →</Text></Pressable></View></ScrollView>;
 
   const screens = {'Accueil':renderHome, 'Journal':renderJournal, 'Motivation':renderMotivation, 'Humeur':renderMood, 'Mes rêves':renderDreams, 'Lettres':renderLetters};
+  if (authMode !== 'unlocked') {
+    return (
+      <SafeAreaView style={styles.safe}>
+        <StatusBar barStyle="dark-content" backgroundColor={PALE} />
+        <View style={styles.authScreen}>
+          <Text style={styles.authFlower}>✿</Text>
+          <Text style={styles.brand}>HANI'S DIARY</Text>
+          <Text style={styles.authTitle}>{authMode === 'loading' ? 'Préparation de ton espace...' : authMode === 'setup' ? 'Protège ton jardin secret' : 'Heureuse de te retrouver'}</Text>
+          <Text style={styles.authDescription}>{authMode === 'setup' ? 'Crée un code personnel à 4 chiffres pour protéger tes souvenirs.' : 'Entre ton code PIN pour retrouver ton journal.'}</Text>
+          {authMode !== 'loading' && <>
+            <TextInput
+              value={pinInput}
+              onChangeText={value => setPinInput(value.replace(/[^0-9]/g, '').slice(0, 4))}
+              placeholder="••••"
+              placeholderTextColor="#C49AAA"
+              keyboardType="number-pad"
+              secureTextEntry
+              maxLength={4}
+              style={styles.pinInput}
+              accessibilityLabel="Code PIN à quatre chiffres"
+            />
+            {authMode === 'setup' && <TextInput
+              value={pinConfirm}
+              onChangeText={value => setPinConfirm(value.replace(/[^0-9]/g, '').slice(0, 4))}
+              placeholder="Confirmer le code"
+              placeholderTextColor="#A98796"
+              keyboardType="number-pad"
+              secureTextEntry
+              maxLength={4}
+              style={styles.input}
+              accessibilityLabel="Confirmation du code PIN"
+            />}
+            <Pressable style={styles.primaryButton} onPress={submitPin}>
+              <Text style={styles.primaryText}>{authMode === 'setup' ? 'Activer mon code' : 'Déverrouiller'}</Text>
+            </Pressable>
+            {authMode === 'unlock' && biometricAvailable && <Pressable style={styles.biometricButton} onPress={unlockWithBiometrics}>
+              <Text style={styles.biometricText}>♧  Déverrouiller avec mon empreinte</Text>
+            </Pressable>}
+          </>}
+          <Text style={styles.authFootnote}>Tes données restent enregistrées sur ce téléphone.</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.safe}>
       <StatusBar barStyle="dark-content" backgroundColor={PALE} />
@@ -122,6 +234,14 @@ export default function App() {
 
 const styles = StyleSheet.create({
   safe:{flex:1,backgroundColor:PALE}, main:{flex:1}, content:{padding:20,paddingBottom:30},
+  authScreen:{flex:1,justifyContent:'center',padding:28,backgroundColor:PALE},
+  authFlower:{fontSize:58,color:'#D88EAC',textAlign:'center',marginBottom:14},
+  authTitle:{fontSize:25,fontWeight:'900',color:'#63364A',textAlign:'center',marginTop:22},
+  authDescription:{fontSize:14,lineHeight:22,color:'#806675',textAlign:'center',marginTop:10,marginBottom:22},
+  pinInput:{backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#EED5E0',borderRadius:16,padding:17,color:'#593A49',fontSize:25,letterSpacing:12,textAlign:'center',marginBottom:12},
+  biometricButton:{padding:15,borderRadius:15,alignItems:'center',borderWidth:1,borderColor:'#DDB7C7',marginTop:12},
+  biometricText:{color:DEEP,fontWeight:'700',fontSize:13},
+  authFootnote:{fontSize:11,color:'#A98796',textAlign:'center',marginTop:28},
   header:{paddingTop:18,paddingBottom:22,position:'relative'}, brand:{fontSize:22,fontWeight:'900',letterSpacing:2,color:DEEP}, subtitle:{fontSize:13,color:'#987080',marginTop:6}, flower:{position:'absolute',right:4,top:12,fontSize:34,color:'#D88EAC'},
   welcome:{backgroundColor:PINK,borderRadius:25,padding:22,marginBottom:18}, eyebrow:{fontSize:10,fontWeight:'800',letterSpacing:1.5,color:DEEP}, welcomeTitle:{fontSize:27,fontWeight:'800',color:'#63364A',marginTop:10,lineHeight:34}, body:{fontSize:13,lineHeight:21,color:'#806675',marginTop:7}, primaryButton:{backgroundColor:DEEP,padding:15,borderRadius:15,alignItems:'center',marginTop:17}, primaryText:{color:'#FFFFFF',fontWeight:'700',fontSize:14},
   statRow:{flexDirection:'row',gap:12,marginBottom:18}, stat:{flex:1,backgroundColor:'#FFFFFF',borderRadius:18,padding:16,borderWidth:1,borderColor:'#F2DFE7'},statNumber:{fontSize:25,fontWeight:'800',color:DEEP},statLabel:{fontSize:11,color:'#987080',marginTop:3},
