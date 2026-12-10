@@ -40,7 +40,7 @@ export default function App() {
   }, []);
 
   const submitPin = async () => {
-    if (!/^\\d{4}$/.test(pinInput)) {
+    if (!/^\d{4}$/.test(pinInput)) {
       Alert.alert('Code invalide', 'Entre exactement 4 chiffres.');
       return;
     }
