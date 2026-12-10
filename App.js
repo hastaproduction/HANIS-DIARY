@@ -17,6 +17,7 @@ export default function App() {
   const [selectedStory, setSelectedStory] = useState(null);
   const [search, setSearch] = useState('');
   const [mood, setMood] = useState('');
+  const [moodHistory, setMoodHistory] = useState([]);
   const [authMode, setAuthMode] = useState('loading');
   const [pinInput, setPinInput] = useState('');
   const [pinConfirm, setPinConfirm] = useState('');
@@ -99,6 +100,14 @@ export default function App() {
         if (entryData) setEntries(JSON.parse(entryData));
         if (goalData) setGoals(JSON.parse(goalData));
         if (letterData) setLetters(JSON.parse(letterData));
+        const moodData = await AsyncStorage.getItem('hanis_diary_moods');
+        if (moodData) {
+          const savedMoods = JSON.parse(moodData);
+          setMoodHistory(savedMoods);
+          const today = new Date().toLocaleDateString('fr-FR');
+          const todayMood = savedMoods.find(item => item.date === today);
+          if (todayMood) setMood(todayMood.mood);
+        }
       } catch (error) {
         Alert.alert('Données', 'Certaines données enregistrées n’ont pas pu être chargées.');
       }
@@ -213,11 +222,34 @@ export default function App() {
     </ScrollView>
   );
 
+  const saveMood = async (item) => {
+    const today = new Date().toLocaleDateString('fr-FR');
+    const record = { id: today, mood: item.t, emoji: item.e, date: today };
+    const next = [record, ...moodHistory.filter(entry => entry.date !== today)];
+    setMood(item.t);
+    setMoodHistory(next);
+    try {
+      await AsyncStorage.setItem('hanis_diary_moods', JSON.stringify(next));
+      Alert.alert('Humeur enregistrée', 'Ton humeur du jour a été conservée. 💗');
+    } catch (error) {
+      Alert.alert('Erreur', 'Impossible d’enregistrer ton humeur.');
+    }
+  };
+
   const renderMood = () => (
-    <ScrollView contentContainerStyle={styles.content}><Header subtitle="Accueille tes émotions avec douceur." />
+    <ScrollView contentContainerStyle={styles.content}>
+      <Header subtitle="Accueille tes émotions avec douceur." />
+      <View style={styles.welcome}>
+        <Text style={styles.welcomeTitle}>Ton humeur compte.</Text>
+        <Text style={styles.body}>Choisis ce qui décrit le mieux ton ressenti aujourd’hui. Tu peux modifier ton choix à tout moment.</Text>
+      </View>
       <Text style={styles.sectionTitle}>Comment te sens-tu aujourd'hui ?</Text>
-      <View style={styles.moodGrid}>{[{e:'😊',t:'Heureuse'},{e:'🥰',t:'Reconnaissante'},{e:'😌',t:'Paisible'},{e:'😔',t:'Triste'},{e:'😣',t:'Stressée'},{e:'😴',t:'Fatiguée'}].map(x => <Pressable key={x.t} onPress={() => {setMood(x.t); Alert.alert('Humeur notée', 'Tu te sens : '+x.t);}} style={[styles.moodOption, mood===x.t && styles.moodSelected]}><Text style={styles.moodEmoji}>{x.e}</Text><Text style={styles.quickText}>{x.t}</Text></Pressable>)}</View>
+      <View style={styles.moodGrid}>{[{e:'😊',t:'Heureuse'},{e:'🥰',t:'Reconnaissante'},{e:'😌',t:'Paisible'},{e:'😔',t:'Triste'},{e:'😣',t:'Stressée'},{e:'😴',t:'Fatiguée'}].map(x => <Pressable key={x.t} onPress={() => saveMood(x)} style={[styles.moodOption, mood===x.t && styles.moodSelected]}><Text style={styles.moodEmoji}>{x.e}</Text><Text style={styles.quickText}>{x.t}</Text></Pressable>)}</View>
       <Text style={styles.body}>Toutes les émotions ont leur place ici. Tu peux les reconnaître sans te juger.</Text>
+      <Text style={styles.sectionTitle}>Mon humeur aujourd’hui</Text>
+      <View style={styles.moodToday}><Text style={styles.moodTodayEmoji}>{mood ? ({Heureuse:'😊',Reconnaissante:'🥰',Paisible:'😌',Triste:'😔',Stressée:'😣',Fatiguée:'😴'}[mood]) : '🌷'}</Text><Text style={styles.moodTodayText}>{mood || 'Pas encore renseignée'}</Text></View>
+      <Text style={styles.sectionTitle}>Mon historique émotionnel</Text>
+      {moodHistory.length === 0 ? <Text style={styles.empty}>Tes humeurs enregistrées apparaîtront ici, jour après jour.</Text> : moodHistory.map(item => <View key={item.id} style={styles.moodHistoryCard}><Text style={styles.moodHistoryEmoji}>{item.emoji}</Text><View style={{flex:1}}><Text style={styles.cardTitle}>{item.mood}</Text><Text style={styles.entryDate}>{item.date}</Text></View></View>)}
     </ScrollView>
   );
 
@@ -343,6 +375,7 @@ const styles = StyleSheet.create({
   statRow:{flexDirection:'row',gap:12,marginBottom:18}, stat:{flex:1,backgroundColor:'#FFFFFF',borderRadius:18,padding:16,borderWidth:1,borderColor:'#F2DFE7'},statNumber:{fontSize:25,fontWeight:'800',color:DEEP},statLabel:{fontSize:11,color:'#987080',marginTop:3},
   featureCard:{flexDirection:'row',alignItems:'center',gap:12,backgroundColor:'#FFFFFF',padding:17,borderRadius:19,borderWidth:1,borderColor:'#F2DFE7'},featureIcon:{fontSize:30},cardTitle:{fontSize:15,fontWeight:'800',color:'#63364A',marginTop:3},arrow:{fontSize:27,color:'#C17F9D',paddingHorizontal:5},sectionTitle:{fontSize:18,fontWeight:'800',color:'#63364A',marginTop:23,marginBottom:13},quickGrid:{flexDirection:'row',flexWrap:'wrap',gap:10},quick:{width:'48%',backgroundColor:'#FFFFFF',borderRadius:17,padding:17,borderWidth:1,borderColor:'#F2DFE7'},quickIcon:{fontSize:23},quickText:{fontSize:12,fontWeight:'700',color:DEEP,marginTop:7},
   input:{backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#EED5E0',borderRadius:15,padding:15,color:'#593A49',fontSize:14,marginBottom:12},textArea:{minHeight:155},empty:{color:'#987080',fontSize:13,lineHeight:21,backgroundColor:'#FFFFFF',padding:18,borderRadius:16,marginTop:8},entryCard:{backgroundColor:'#FFFFFF',padding:17,borderRadius:17,marginBottom:12,borderWidth:1,borderColor:'#F2DFE7'},entryDate:{fontSize:10,color:'#B17D94',fontWeight:'700',marginBottom:5},
+  moodToday:{flexDirection:'row',alignItems:'center',gap:14,backgroundColor:'#F7DCE7',padding:17,borderRadius:17},moodTodayEmoji:{fontSize:34},moodTodayText:{fontSize:16,fontWeight:'800',color:'#7D4059'},moodHistoryCard:{flexDirection:'row',alignItems:'center',gap:13,backgroundColor:'#FFFFFF',padding:15,borderRadius:16,marginBottom:9,borderWidth:1,borderColor:'#F2DFE7'},moodHistoryEmoji:{fontSize:27},
   motivationBanner:{backgroundColor:PINK,borderRadius:22,padding:20,marginBottom:18},bannerEmoji:{fontSize:28},bannerTitle:{fontSize:21,fontWeight:'800',color:'#63364A',marginTop:8},count:{fontSize:11,color:'#A27A8B',marginBottom:10,fontWeight:'700'},storyCard:{flexDirection:'row',alignItems:'center',gap:12,backgroundColor:'#FFFFFF',padding:14,borderRadius:17,marginBottom:10,borderWidth:1,borderColor:'#F2DFE7'},storyNumber:{width:42,height:42,borderRadius:14,backgroundColor:PINK,alignItems:'center',justifyContent:'center'},storyNumberText:{fontSize:14,fontWeight:'900',color:DEEP},category:{fontSize:9,fontWeight:'900',letterSpacing:1.2,color:'#B36F8C'},moodGrid:{flexDirection:'row',flexWrap:'wrap',gap:10},moodOption:{width:'31%',backgroundColor:'#FFFFFF',borderRadius:16,padding:13,alignItems:'center',borderWidth:1,borderColor:'#F2DFE7'},moodSelected:{backgroundColor:PINK,borderColor:'#D88EAC'},moodEmoji:{fontSize:27},nav:{flexDirection:'row',justifyContent:'space-around',backgroundColor:'#FFFFFF',paddingTop:10,paddingBottom:9,borderTopWidth:1,borderColor:'#F1DFE7'},navItem:{alignItems:'center',minWidth:55},navIcon:{fontSize:20,color:'#B99AA8'},navLabel:{fontSize:9,color:'#A78A98',marginTop:3},navActive:{color:DEEP,fontWeight:'900'},
   goalSummary:{backgroundColor:'#F7DCE7',padding:13,borderRadius:14,marginTop:14},goalSummaryText:{color:'#7D4059',fontWeight:'800',fontSize:12,textAlign:'center'},goalCard:{backgroundColor:'#FFFFFF',padding:15,borderRadius:17,marginBottom:10,borderWidth:1,borderColor:'#F2DFE7'},goalMain:{flexDirection:'row',alignItems:'center',gap:12},goalCheck:{fontSize:25,color:'#7D4059',width:30,textAlign:'center'},goalText:{fontSize:14,lineHeight:21,color:'#63364A',fontWeight:'700',flex:1},goalDone:{textDecorationLine:'line-through',color:'#A98796'},deleteButton:{alignSelf:'flex-end',paddingVertical:8,paddingHorizontal:10,marginTop:5},deleteText:{fontSize:11,color:'#B36F8C',fontWeight:'700'},
   modalBackdrop:{flex:1,backgroundColor:'rgba(50,20,35,0.35)',justifyContent:'flex-end'},modalSheet:{backgroundColor:PALE,borderTopLeftRadius:28,borderTopRightRadius:28,padding:23,maxHeight:'88%',minHeight:'65%'},close:{alignSelf:'flex-end',padding:8},closeText:{color:DEEP,fontWeight:'700'},storyTitle:{fontSize:27,fontWeight:'900',color:'#63364A',marginTop:12,marginBottom:17},storyText:{fontSize:16,lineHeight:29,color:'#634B57'},endNote:{fontSize:14,fontWeight:'700',color:DEEP,marginTop:24,marginBottom:30}
