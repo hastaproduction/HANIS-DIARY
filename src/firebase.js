@@ -4,7 +4,7 @@ import { initializeAuth, getReactNativePersistence } from 'firebase/auth';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const firebaseConfig = {
-  apiKey: "AIzaSyCQsSZ_SZQ6_bYfx21BVJT-0EyehZbks7I",
+  apiKey: "AIzaSyCQsSZ_SZQ6_bYfx21BVJT-0eyehZbks7I",
   authDomain: "hani-ai-private-960fd.firebaseapp.com",
   projectId: "hani-ai-private-960fd",
   storageBucket: "hani-ai-private-960fd.firebasestorage.app",
