@@ -75,7 +75,7 @@ export default function App() {
         'auth/too-many-requests': 'Trop de tentatives. Réessaie plus tard.',
         'auth/network-request-failed': 'Connexion Internet indisponible.'
       };
-      setLoginError(messages[error.code] || 'Connexion impossible. Vérifie tes identifiants et réessaie.');
+      setLoginError(`${messages[error.code] || 'Connexion impossible.'} (Code technique : ${error.code || 'inconnu'})`);
     } finally {
       setLoginBusy(false);
     }
