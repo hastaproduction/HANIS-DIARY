@@ -1,6 +1,6 @@
-name: Check HANI'S DIARY dependencies
+name: "Check HANI'S DIARY dependencies"
 
-on:
+"on":
   workflow_dispatch:
 
 jobs:
@@ -19,8 +19,8 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Verify Expo dependency compatibility
+      - name: Check Expo dependencies
         run: npx expo install --check
 
-      - name: Verify Firebase modules
-        run: node -e "for (const p of ['firebase/app','firebase/auth','firebase/firestore']) console.log(p + ': ' + require.resolve(p))"
+      - name: Verify Firebase package
+        run: npm ls firebase
