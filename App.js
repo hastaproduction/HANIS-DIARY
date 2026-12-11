@@ -3,6 +3,8 @@ import { SafeAreaView, View, Text, TextInput, Pressable, ScrollView, StyleSheet,
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import * as LocalAuthentication from 'expo-local-authentication';
+import { auth } from './src/firebase';
+import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { stories } from './src/stories';
 
 const PINK = '#F7DCE7';
@@ -28,6 +30,56 @@ export default function App() {
   const [letterTitle, setLetterTitle] = useState('');
   const [letterDraft, setLetterDraft] = useState('');
   const [letters, setLetters] = useState([]);
+  const [firebaseReady, setFirebaseReady] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState(null);
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [loginError, setLoginError] = useState('');
+  const OWNER_UID = 'CvDT82yyJ9Rzu4bvrwd1T2Cy5FG2';
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (user && user.uid === OWNER_UID) {
+        setFirebaseUser(user);
+      } else {
+        setFirebaseUser(null);
+        if (user) {
+          try { await signOut(auth); } catch (error) {}
+          setLoginError("Ce compte n'est pas autorisé à utiliser HANI'S DIARY.");
+        }
+      }
+      setFirebaseReady(true);
+    });
+    return unsubscribe;
+  }, []);
+
+  const handleLogin = async () => {
+    if (!loginEmail.trim() || !loginPassword) {
+      setLoginError('Entre ton adresse e-mail et ton mot de passe.');
+      return;
+    }
+    setLoginBusy(true);
+    setLoginError('');
+    try {
+      const credential = await signInWithEmailAndPassword(auth, loginEmail.trim(), loginPassword);
+      if (credential.user.uid !== OWNER_UID) {
+        await signOut(auth);
+        setLoginError("Ce compte n'est pas autorisé à utiliser HANI'S DIARY.");
+      }
+    } catch (error) {
+      const messages = {
+        'auth/invalid-credential': 'Adresse e-mail ou mot de passe incorrect.',
+        'auth/invalid-email': 'Adresse e-mail invalide.',
+        'auth/user-disabled': 'Ce compte a été désactivé.',
+        'auth/too-many-requests': 'Trop de tentatives. Réessaie plus tard.',
+        'auth/network-request-failed': 'Connexion Internet indisponible.'
+      };
+      setLoginError(messages[error.code] || 'Connexion impossible. Vérifie tes identifiants et réessaie.');
+    } finally {
+      setLoginBusy(false);
+    }
+  };
 
   useEffect(() => {
     const prepareSecurity = async () => {
@@ -300,6 +352,71 @@ export default function App() {
   );
 
   const screens = {'Accueil':renderHome, 'Journal':renderJournal, 'Motivation':renderMotivation, 'Humeur':renderMood, 'Mes rêves':renderDreams, 'Lettres':renderLetters};
+
+  if (!firebaseReady) {
+    return (
+      <SafeAreaView style={styles.safe}>
+        <StatusBar barStyle="dark-content" backgroundColor={PALE} />
+        <View style={styles.authScreen}>
+          <Text style={styles.authFlower}>✿</Text>
+          <Text style={styles.brand}>HANI'S DIARY</Text>
+          <Text style={styles.authTitle}>Connexion sécurisée...</Text>
+          <Text style={styles.authDescription}>Préparation de ton espace personnel.</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (!firebaseUser) {
+    return (
+      <SafeAreaView style={styles.safe}>
+        <StatusBar barStyle="dark-content" backgroundColor={PALE} />
+        <View style={styles.authScreen}>
+          <Text style={styles.authFlower}>✿</Text>
+          <Text style={styles.brand}>HANI'S DIARY</Text>
+          <Text style={styles.authTitle}>Ton jardin secret t'attend.</Text>
+          <Text style={styles.authDescription}>Connecte-toi avec le compte privé autorisé.</Text>
+          <Text style={styles.loginLabel}>Adresse e-mail</Text>
+          <TextInput
+            value={loginEmail}
+            onChangeText={setLoginEmail}
+            placeholder="Adresse e-mail"
+            placeholderTextColor="#A98796"
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoCorrect={false}
+            textContentType="emailAddress"
+            style={styles.input}
+            accessibilityLabel="Adresse e-mail"
+          />
+          <Text style={styles.loginLabel}>Mot de passe</Text>
+          <TextInput
+            value={loginPassword}
+            onChangeText={setLoginPassword}
+            placeholder="Mot de passe"
+            placeholderTextColor="#A98796"
+            secureTextEntry
+            autoCapitalize="none"
+            textContentType="password"
+            style={styles.input}
+            accessibilityLabel="Mot de passe"
+            onSubmitEditing={handleLogin}
+            returnKeyType="go"
+          />
+          {!!loginError && <Text style={styles.loginError}>{loginError}</Text>}
+          <Pressable
+            style={[styles.primaryButton, loginBusy && styles.disabledButton]}
+            onPress={handleLogin}
+            disabled={loginBusy}
+          >
+            <Text style={styles.primaryText}>{loginBusy ? 'Connexion...' : 'Se connecter'}</Text>
+          </Pressable>
+          <Text style={styles.authFootnote}>Accès privé. La création de compte n'est pas disponible dans l'application.</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   if (authMode !== 'unlocked') {
     return (
       <SafeAreaView style={styles.safe}>
@@ -363,6 +480,7 @@ export default function App() {
 const styles = StyleSheet.create({
   safe:{flex:1,backgroundColor:PALE}, main:{flex:1}, content:{padding:20,paddingBottom:30},
   authScreen:{flex:1,justifyContent:'center',padding:28,backgroundColor:PALE},
+  loginLabel:{fontSize:12,fontWeight:'800',color:'#63364A',marginBottom:7,marginTop:8}, loginError:{fontSize:12,lineHeight:18,color:'#B42345',marginTop:3}, disabledButton:{opacity:0.6},
   authFlower:{fontSize:58,color:'#D88EAC',textAlign:'center',marginBottom:14},
   authTitle:{fontSize:25,fontWeight:'900',color:'#63364A',textAlign:'center',marginTop:22},
   authDescription:{fontSize:14,lineHeight:22,color:'#806675',textAlign:'center',marginTop:10,marginBottom:22},
