@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "273147479300",
+    "project_id": "hani-ai-private-960fd",
+    "storage_bucket": "hani-ai-private-960fd.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:273147479300:android:600f47ced784ba2746bc51",
+        "android_client_info": {
+          "package_name": "com.hastaproduction.hanisdiary"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyATY8ZEcqDoPVRRXccf5uRsotdMNB296Ew"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
