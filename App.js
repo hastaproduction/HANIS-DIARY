@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { SafeAreaView, View, Text, TextInput, Pressable, ScrollView, StyleSheet, StatusBar, Modal, Alert } from 'react-native';
+import { SafeAreaView, View, Text, TextInput, Pressable, ScrollView, StyleSheet, StatusBar, Modal, Alert, KeyboardAvoidingView, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import * as LocalAuthentication from 'expo-local-authentication';
@@ -392,7 +392,12 @@ export default function App() {
   );
 
   const renderHaniAI = () => (
-    <View style={styles.chatScreen}>
+    <KeyboardAvoidingView
+      style={styles.chatScreen}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={0}
+    >
+      <View style={{ flex: 1 }}>
       <View style={styles.chatHeader}>
         <Text style={styles.chatTitle}>HANI AI ✿</Text>
         <Text style={styles.chatSubtitle}>Ton assistante personnelle et privée</Text>
@@ -411,7 +416,8 @@ export default function App() {
         <TextInput value={chatDraft} onChangeText={setChatDraft} placeholder="Écris ton message à HANI AI…" placeholderTextColor="#A98796" multiline style={styles.chatInput} accessibilityLabel="Message à HANI AI" />
         <Pressable onPress={sendHaniMessage} disabled={chatBusy || !chatDraft.trim()} style={[styles.chatSend, (chatBusy || !chatDraft.trim()) && styles.disabledButton]}><Text style={styles.chatSendText}>➤</Text></Pressable>
       </View>
-    </View>
+      </View>
+    </KeyboardAvoidingView>
   );
   const screens = {'Accueil':renderHome, 'Journal':renderJournal, 'Motivation':renderMotivation, 'Humeur':renderMood, 'Mes rêves':renderDreams, 'Lettres':renderLetters, 'HANI AI':renderHaniAI};
 
