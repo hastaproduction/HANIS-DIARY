@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { SafeAreaView, View, Text, TextInput, Pressable, ScrollView, StyleSheet, StatusBar, Modal, Alert, KeyboardAvoidingView, Platform } from 'react-native';
+import { SafeAreaView, View, Text, TextInput, Pressable, ScrollView, StyleSheet, StatusBar, Modal, Alert, KeyboardAvoidingView, Platform, Switch } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import * as LocalAuthentication from 'expo-local-authentication';
@@ -45,6 +45,7 @@ export default function App() {
   const [memoryDraft, setMemoryDraft] = useState('');
   const [memoryModalVisible, setMemoryModalVisible] = useState(false);
   const [chatHistoryReady, setChatHistoryReady] = useState(false);
+  const [useDiaryContext, setUseDiaryContext] = useState(false);
   const OWNER_UID = 'CvDT82yyJ9Rzu4bvrwd1T2Cy5FG2';
 
   useEffect(() => {
@@ -93,15 +94,17 @@ export default function App() {
   useEffect(() => {
     const restoreHaniMemory = async () => {
       try {
-        const [savedChat, savedMemory] = await Promise.all([
+        const [savedChat, savedMemory, savedDiaryContext] = await Promise.all([
           AsyncStorage.getItem('hani_ai_chat_history'),
-          AsyncStorage.getItem('hani_ai_personal_memory')
+          AsyncStorage.getItem('hani_ai_personal_memory'),
+          AsyncStorage.getItem('hani_ai_use_diary_context')
         ]);
         if (savedChat) {
           const parsed = JSON.parse(savedChat);
           if (Array.isArray(parsed)) setChatMessages([{ id: 'welcome', role: 'assistant', text: 'Bonjour 💗 Je suis HANI AI. Je garde le fil de nos échanges pour mieux t’accompagner.' }, ...parsed.slice(-60)]);
         }
         if (savedMemory) setHaniMemory(savedMemory);
+        setUseDiaryContext(savedDiaryContext === 'true');
       } catch (error) {
         setChatError('La mémoire locale n’a pas pu être restaurée.');
       } finally {
@@ -165,7 +168,10 @@ export default function App() {
       const memoryContext = haniMemory.trim()
         ? 'INFORMATIONS PERSONNELLES QUE L’UTILISATRICE A CHOISI DE TE FAIRE RETENIR (à utiliser avec discernement, sans les répéter inutilement) :\n' + haniMemory.trim() + '\n\n'
         : '';
-      const result = await chat.sendMessage(memoryContext + message);
+      const diaryContext = useDiaryContext
+        ? 'EXTRAITS DU JOURNAL QUE L’UTILISATRICE A AUTORISÉ À UTILISER POUR CET ÉCHANGE :\n' + entries.slice(0, 5).map(item => (item.date || '') + ' — ' + (item.title || 'Souvenir') + ' : ' + (item.text || '').slice(0, 700)).join('\n') + '\n\n'
+        : '';
+      const result = await chat.sendMessage(memoryContext + diaryContext + message);
       const reply = result.response.text();
       if (!reply || typeof reply !== 'string') throw new Error('Réponse invalide de Gemini.');
       setChatMessages(current => {
@@ -495,6 +501,16 @@ export default function App() {
             <Text style={styles.body}>Écris ici les informations que tu souhaites que HANI AI retienne : tes préférences, tes projets, tes habitudes ou les détails importants. Tu peux les modifier ou les effacer quand tu veux.</Text>
             <TextInput value={memoryDraft} onChangeText={setMemoryDraft} multiline textAlignVertical="top" maxLength={5000} placeholder="Ex. J'aime les réponses courtes et douces..." placeholderTextColor="#A98796" style={[styles.input, styles.memoryInput]} />
             <Text style={styles.memoryCounter}>{memoryDraft.length}/5000 caractères · Enregistré sur cet appareil</Text>
+            <View style={styles.memoryToggleRow}>
+              <View style={{flex:1}}>
+                <Text style={styles.memoryToggleTitle}>Autoriser l’accès à mon journal</Text>
+                <Text style={styles.body}>Si activé, les cinq dernières pages de ton journal seront envoyées à Gemini avec tes messages pour aider HANI AI à se souvenir du contexte. Désactivé par défaut.</Text>
+              </View>
+              <Switch value={useDiaryContext} onValueChange={async value => {
+                setUseDiaryContext(value);
+                try { await AsyncStorage.setItem('hani_ai_use_diary_context', value ? 'true' : 'false'); } catch (error) {}
+              }} trackColor={{false:'#DCC8D1',true:'#D88EAC'}} thumbColor="#FFFFFF" />
+            </View>
             <Pressable style={styles.primaryButton} onPress={saveHaniMemory}><Text style={styles.primaryText}>Enregistrer ma mémoire</Text></Pressable>
             <Pressable style={styles.memoryClearButton} onPress={clearHaniMemory}><Text style={styles.memoryClearText}>Effacer les informations mémorisées</Text></Pressable>
             <Pressable style={styles.memoryClearButton} onPress={clearHaniChat}><Text style={styles.memoryClearText}>Effacer l’historique des conversations</Text></Pressable>
