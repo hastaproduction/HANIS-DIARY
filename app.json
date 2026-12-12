@@ -15,6 +15,7 @@
       "googleServicesFile": "./google-services.json"
     },
     "plugins": [
+      "./plugins/withFirebaseBom",
       "expo-local-authentication",
       "expo-secure-store",
       "@react-native-firebase/app",
