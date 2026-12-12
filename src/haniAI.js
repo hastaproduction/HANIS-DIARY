@@ -25,6 +25,7 @@ export function getHaniModel() {
           // Release builds use Play Integrity and must be distributed through
           // Google Play to obtain production attestation tokens.
           provider: (__DEV__ || process.env.EXPO_PUBLIC_APP_CHECK_DEBUG === 'true') ? 'debug' : 'playIntegrity',
+          debugToken: process.env.EXPO_PUBLIC_APP_CHECK_DEBUG_TOKEN || undefined,
         },
       });
 
