@@ -11,6 +11,7 @@ jobs:
     name: Build HANI'S DIARY private test APK
     runs-on: ubuntu-latest
     env:
+      # Firebase Android BoM is pinned to 34.19.0 by plugins/withFirebaseBom.js for Expo SDK 54 compatibility.
       # Temporary private-test mode: register the generated App Check debug token in Firebase.
       # Remove this flag and use Play Integrity before public distribution via Google Play.
       EXPO_PUBLIC_APP_CHECK_DEBUG: 'true'
