@@ -3,9 +3,9 @@ import { SafeAreaView, View, Text, TextInput, Pressable, ScrollView, StyleSheet,
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import * as LocalAuthentication from 'expo-local-authentication';
-import { auth, functions } from './src/firebase';
-import { httpsCallable } from 'firebase/functions';
-import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import { auth } from './src/firebase';
+import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from '@react-native-firebase/auth';
+import { getHaniModel } from './src/haniAI';
 import { stories } from './src/stories';
 
 const PINK = '#F7DCE7';
@@ -96,20 +96,25 @@ export default function App() {
     setChatError('');
     setChatBusy(true);
     try {
-      const conversation = updated.filter(item => item.id !== 'welcome').slice(-12).map(item => ({ role: item.role, text: item.text }));
-      const askHani = httpsCallable(functions, 'chatWithHani');
-      const result = await askHani({ messages: conversation });
-      const reply = result.data && result.data.reply;
-      if (!reply || typeof reply !== 'string') throw new Error('Réponse invalide du serveur.');
+      const conversation = updated.filter(item => item.id !== 'welcome').slice(-12);
+      const model = await getHaniModel();
+      const history = conversation.slice(0, -1).map(item => ({
+        role: item.role === 'assistant' ? 'model' : 'user',
+        parts: [{ text: item.text }],
+      }));
+      const chat = model.startChat({ history });
+      const result = await chat.sendMessage(message);
+      const reply = result.response.text();
+      if (!reply || typeof reply !== 'string') throw new Error('Réponse invalide de Gemini.');
       setChatMessages(current => [...current, { id: String(Date.now()) + '-ai', role: 'assistant', text: reply }]);
     } catch (error) {
       const code = error && error.code ? error.code : '';
-      if (code.includes('not-found') || code.includes('unavailable')) {
-        setChatError('Le serveur HANI AI n’est pas encore déployé. Il reste à configurer la clé Gemini et à publier la fonction Firebase.');
-      } else if (code.includes('unauthenticated') || code.includes('permission-denied')) {
+      if (code.includes('unauthenticated') || code.includes('permission-denied')) {
         setChatError('Accès refusé. Reconnecte-toi avec le compte propriétaire.');
+      } else if (code.includes('app-check') || code.includes('appcheck') || code.includes('attestation')) {
+        setChatError('La vérification de sécurité Firebase App Check doit être configurée pour cette version de test.');
       } else {
-        setChatError('HANI AI ne peut pas répondre pour le moment. Vérifie la connexion Internet puis réessaie.');
+        setChatError('HANI AI ne peut pas répondre pour le moment. Vérifie la connexion Internet et la configuration Firebase AI Logic.');
       }
     } finally {
       setChatBusy(false);
