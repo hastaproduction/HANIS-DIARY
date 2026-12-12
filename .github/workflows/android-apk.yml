@@ -11,6 +11,7 @@ jobs:
       # Temporary private-test mode: register the generated App Check debug token in Firebase.
       # Remove this flag and use Play Integrity before public distribution via Google Play.
       EXPO_PUBLIC_APP_CHECK_DEBUG: 'true'
+      EXPO_PUBLIC_APP_CHECK_DEBUG_TOKEN: ${{ secrets.FIREBASE_APP_CHECK_DEBUG_TOKEN }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
