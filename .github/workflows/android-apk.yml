@@ -5,8 +5,12 @@ on:
 
 jobs:
   build:
-    name: Build HANI'S DIARY APK
+    name: Build HANI'S DIARY private test APK
     runs-on: ubuntu-latest
+    env:
+      # Temporary private-test mode: register the generated App Check debug token in Firebase.
+      # Remove this flag and use Play Integrity before public distribution via Google Play.
+      EXPO_PUBLIC_APP_CHECK_DEBUG: 'true'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
