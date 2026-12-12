@@ -40,9 +40,8 @@ export function getHaniModel() {
       });
 
       return getGenerativeModel(ai, {
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.5-flash-lite',
         generationConfig: {
-          temperature: 0.7,
           maxOutputTokens: 900,
         },
         systemInstruction: {
