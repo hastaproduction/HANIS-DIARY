@@ -1,7 +1,7 @@
-import { initializeApp } from 'firebase/app';
+import { initializeApp as initializeWebApp } from 'firebase/app';
 import { getFirestore } from 'firebase/firestore';
-import { initializeAuth, getReactNativePersistence } from 'firebase/auth';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getApp as getNativeApp } from '@react-native-firebase/app';
+import { getAuth } from '@react-native-firebase/auth';
 
 const firebaseConfig = {
   apiKey: "AIzaSyCQsSZ_SZQ6_bYfx21BVJT-0EyehZbks7I",
@@ -12,11 +12,12 @@ const firebaseConfig = {
   appId: "1:273147479300:web:69232750c659ae7846bc51"
 };
 
-const app = initializeApp(firebaseConfig);
+// The web SDK remains available for Firestore data already used by the app.
+const webApp = initializeWebApp(firebaseConfig);
 
-export const auth = initializeAuth(app, {
-  persistence: getReactNativePersistence(AsyncStorage)
-});
+// Native Firebase uses google-services.json and shares the Android app's
+// Firebase project configuration with AI Logic and native Authentication.
+const nativeApp = getNativeApp();
 
-export const db = getFirestore(app);
-export const functions = getFunctions(app, 'europe-west1');
+export const auth = getAuth(nativeApp);
+export const db = getFirestore(webApp);
