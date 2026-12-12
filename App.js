@@ -41,6 +41,10 @@ export default function App() {
   const [chatDraft, setChatDraft] = useState('');
   const [chatBusy, setChatBusy] = useState(false);
   const [chatError, setChatError] = useState('');
+  const [haniMemory, setHaniMemory] = useState('');
+  const [memoryDraft, setMemoryDraft] = useState('');
+  const [memoryModalVisible, setMemoryModalVisible] = useState(false);
+  const [chatHistoryReady, setChatHistoryReady] = useState(false);
   const OWNER_UID = 'CvDT82yyJ9Rzu4bvrwd1T2Cy5FG2';
 
   useEffect(() => {
@@ -86,27 +90,89 @@ export default function App() {
     }
   };
 
+  useEffect(() => {
+    const restoreHaniMemory = async () => {
+      try {
+        const [savedChat, savedMemory] = await Promise.all([
+          AsyncStorage.getItem('hani_ai_chat_history'),
+          AsyncStorage.getItem('hani_ai_personal_memory')
+        ]);
+        if (savedChat) {
+          const parsed = JSON.parse(savedChat);
+          if (Array.isArray(parsed)) setChatMessages([{ id: 'welcome', role: 'assistant', text: 'Bonjour 💗 Je suis HANI AI. Je garde le fil de nos échanges pour mieux t’accompagner.' }, ...parsed.slice(-60)]);
+        }
+        if (savedMemory) setHaniMemory(savedMemory);
+      } catch (error) {
+        setChatError('La mémoire locale n’a pas pu être restaurée.');
+      } finally {
+        setChatHistoryReady(true);
+      }
+    };
+    restoreHaniMemory();
+  }, []);
+
+  const saveHaniMemory = async () => {
+    try {
+      const cleanMemory = memoryDraft.trim().slice(0, 5000);
+      await AsyncStorage.setItem('hani_ai_personal_memory', cleanMemory);
+      setHaniMemory(cleanMemory);
+      setMemoryModalVisible(false);
+      Alert.alert('Mémoire mise à jour', 'HANI AI utilisera ces informations dans ses prochaines réponses. 💗');
+    } catch (error) {
+      Alert.alert('Erreur', 'Impossible d’enregistrer la mémoire sur ce téléphone.');
+    }
+  };
+
+  const clearHaniMemory = async () => {
+    Alert.alert('Effacer la mémoire ?', 'Les informations personnelles retenues par HANI AI seront supprimées de ce téléphone.', [
+      { text: 'Annuler', style: 'cancel' },
+      { text: 'Effacer', style: 'destructive', onPress: async () => {
+        await AsyncStorage.removeItem('hani_ai_personal_memory');
+        setHaniMemory('');
+        setMemoryDraft('');
+      }}
+    ]);
+  };
+
+  const clearHaniChat = async () => {
+    Alert.alert('Effacer la conversation ?', 'L’historique des échanges avec HANI AI sera supprimé de ce téléphone.', [
+      { text: 'Annuler', style: 'cancel' },
+      { text: 'Effacer', style: 'destructive', onPress: async () => {
+        await AsyncStorage.removeItem('hani_ai_chat_history');
+        setChatMessages([{ id: 'welcome', role: 'assistant', text: 'Bonjour 💗 Je suis HANI AI. Tu peux me parler de tes idées, de tes journées ou me poser tes questions.' }]);
+      }}
+    ]);
+  };
+
   const sendHaniMessage = async () => {
     const message = chatDraft.trim();
-    if (!message || chatBusy) return;
+    if (!message || chatBusy || !chatHistoryReady) return;
     const userMessage = { id: String(Date.now()), role: 'user', text: message };
     const updated = [...chatMessages, userMessage];
     setChatMessages(updated);
+    try { await AsyncStorage.setItem('hani_ai_chat_history', JSON.stringify(updated.filter(item => item.id !== 'welcome').slice(-60))); } catch (error) {}
     setChatDraft('');
     setChatError('');
     setChatBusy(true);
     try {
-      const conversation = updated.filter(item => item.id !== 'welcome').slice(-12);
+      const conversation = updated.filter(item => item.id !== 'welcome').slice(-20);
       const model = await getHaniModel();
       const history = conversation.slice(0, -1).map(item => ({
         role: item.role === 'assistant' ? 'model' : 'user',
         parts: [{ text: item.text }],
       }));
       const chat = model.startChat({ history });
-      const result = await chat.sendMessage(message);
+      const memoryContext = haniMemory.trim()
+        ? 'INFORMATIONS PERSONNELLES QUE L’UTILISATRICE A CHOISI DE TE FAIRE RETENIR (à utiliser avec discernement, sans les répéter inutilement) :\n' + haniMemory.trim() + '\n\n'
+        : '';
+      const result = await chat.sendMessage(memoryContext + message);
       const reply = result.response.text();
       if (!reply || typeof reply !== 'string') throw new Error('Réponse invalide de Gemini.');
-      setChatMessages(current => [...current, { id: String(Date.now()) + '-ai', role: 'assistant', text: reply }]);
+      setChatMessages(current => {
+        const next = [...current, { id: String(Date.now()) + '-ai', role: 'assistant', text: reply }].slice(-61);
+        AsyncStorage.setItem('hani_ai_chat_history', JSON.stringify(next.filter(item => item.id !== 'welcome').slice(-60))).catch(() => {});
+        return next;
+      });
     } catch (error) {
       const code = error && error.code ? error.code : '';
       if (code.includes('unauthenticated') || code.includes('permission-denied')) {
@@ -399,8 +465,13 @@ export default function App() {
     >
       <View style={{ flex: 1 }}>
       <View style={styles.chatHeader}>
-        <Text style={styles.chatTitle}>HANI AI ✿</Text>
-        <Text style={styles.chatSubtitle}>Ton assistante personnelle et privée</Text>
+        <View style={{flex:1}}>
+          <Text style={styles.chatTitle}>HANI AI ✿</Text>
+          <Text style={styles.chatSubtitle}>{chatHistoryReady ? 'Mémoire active · échanges conservés sur ce téléphone' : 'Restauration de ta mémoire…'}</Text>
+        </View>
+        <Pressable style={styles.memoryButton} onPress={() => { setMemoryDraft(haniMemory); setMemoryModalVisible(true); }}>
+          <Text style={styles.memoryButtonText}>🧠 Mémoire</Text>
+        </Pressable>
       </View>
       <ScrollView style={styles.chatList} contentContainerStyle={styles.chatContent} keyboardShouldPersistTaps="handled">
         {chatMessages.map(item => (
@@ -416,6 +487,20 @@ export default function App() {
         <Pressable onPress={sendHaniMessage} disabled={chatBusy || !chatDraft.trim()} style={[styles.chatSend, (chatBusy || !chatDraft.trim()) && styles.disabledButton]}><Text style={styles.chatSendText}>➤</Text></Pressable>
       </View>
       </View>
+      <Modal visible={memoryModalVisible} animationType="slide" transparent onRequestClose={() => setMemoryModalVisible(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.memorySheet}>
+            <Pressable style={styles.close} onPress={() => setMemoryModalVisible(false)}><Text style={styles.closeText}>Fermer ✕</Text></Pressable>
+            <Text style={styles.storyTitle}>La mémoire de HANI AI 🧠</Text>
+            <Text style={styles.body}>Écris ici les informations que tu souhaites que HANI AI retienne : tes préférences, tes projets, tes habitudes ou les détails importants. Tu peux les modifier ou les effacer quand tu veux.</Text>
+            <TextInput value={memoryDraft} onChangeText={setMemoryDraft} multiline textAlignVertical="top" maxLength={5000} placeholder="Ex. J'aime les réponses courtes et douces..." placeholderTextColor="#A98796" style={[styles.input, styles.memoryInput]} />
+            <Text style={styles.memoryCounter}>{memoryDraft.length}/5000 caractères · Enregistré sur cet appareil</Text>
+            <Pressable style={styles.primaryButton} onPress={saveHaniMemory}><Text style={styles.primaryText}>Enregistrer ma mémoire</Text></Pressable>
+            <Pressable style={styles.memoryClearButton} onPress={clearHaniMemory}><Text style={styles.memoryClearText}>Effacer les informations mémorisées</Text></Pressable>
+            <Pressable style={styles.memoryClearButton} onPress={clearHaniChat}><Text style={styles.memoryClearText}>Effacer l’historique des conversations</Text></Pressable>
+          </View>
+        </View>
+      </Modal>
     </KeyboardAvoidingView>
   );
   const screens = {'Accueil':renderHome, 'Journal':renderJournal, 'Motivation':renderMotivation, 'Humeur':renderMood, 'Mes rêves':renderDreams, 'Lettres':renderLetters, 'HANI AI':renderHaniAI};
@@ -563,6 +648,6 @@ const styles = StyleSheet.create({
   moodToday:{flexDirection:'row',alignItems:'center',gap:14,backgroundColor:'#F7DCE7',padding:17,borderRadius:17},moodTodayEmoji:{fontSize:34},moodTodayText:{fontSize:16,fontWeight:'800',color:'#7D4059'},moodHistoryCard:{flexDirection:'row',alignItems:'center',gap:13,backgroundColor:'#FFFFFF',padding:15,borderRadius:16,marginBottom:9,borderWidth:1,borderColor:'#F2DFE7'},moodHistoryEmoji:{fontSize:27},
   motivationBanner:{backgroundColor:PINK,borderRadius:22,padding:20,marginBottom:18},bannerEmoji:{fontSize:28},bannerTitle:{fontSize:21,fontWeight:'800',color:'#63364A',marginTop:8},count:{fontSize:11,color:'#A27A8B',marginBottom:10,fontWeight:'700'},storyCard:{flexDirection:'row',alignItems:'center',gap:12,backgroundColor:'#FFFFFF',padding:14,borderRadius:17,marginBottom:10,borderWidth:1,borderColor:'#F2DFE7'},storyNumber:{width:42,height:42,borderRadius:14,backgroundColor:PINK,alignItems:'center',justifyContent:'center'},storyNumberText:{fontSize:14,fontWeight:'900',color:DEEP},category:{fontSize:9,fontWeight:'900',letterSpacing:1.2,color:'#B36F8C'},moodGrid:{flexDirection:'row',flexWrap:'wrap',gap:10},moodOption:{width:'31%',backgroundColor:'#FFFFFF',borderRadius:16,padding:13,alignItems:'center',borderWidth:1,borderColor:'#F2DFE7'},moodSelected:{backgroundColor:PINK,borderColor:'#D88EAC'},moodEmoji:{fontSize:27},nav:{flexDirection:'row',justifyContent:'space-around',backgroundColor:'#FFFFFF',paddingTop:10,paddingBottom:9,borderTopWidth:1,borderColor:'#F1DFE7'},navItem:{alignItems:'center',minWidth:55},navIcon:{fontSize:20,color:'#B99AA8'},navLabel:{fontSize:9,color:'#A78A98',marginTop:3},navActive:{color:DEEP,fontWeight:'900'},
   goalSummary:{backgroundColor:'#F7DCE7',padding:13,borderRadius:14,marginTop:14},goalSummaryText:{color:'#7D4059',fontWeight:'800',fontSize:12,textAlign:'center'},goalCard:{backgroundColor:'#FFFFFF',padding:15,borderRadius:17,marginBottom:10,borderWidth:1,borderColor:'#F2DFE7'},goalMain:{flexDirection:'row',alignItems:'center',gap:12},goalCheck:{fontSize:25,color:'#7D4059',width:30,textAlign:'center'},goalText:{fontSize:14,lineHeight:21,color:'#63364A',fontWeight:'700',flex:1},goalDone:{textDecorationLine:'line-through',color:'#A98796'},deleteButton:{alignSelf:'flex-end',paddingVertical:8,paddingHorizontal:10,marginTop:5},deleteText:{fontSize:11,color:'#B36F8C',fontWeight:'700'},
-  chatScreen:{flex:1,backgroundColor:PALE},chatHeader:{paddingHorizontal:20,paddingTop:18,paddingBottom:14,borderBottomWidth:1,borderColor:'#F1DFE7',backgroundColor:'#FFFFFF'},chatTitle:{fontSize:22,fontWeight:'900',letterSpacing:1,color:DEEP},chatSubtitle:{fontSize:12,color:'#987080',marginTop:4},chatList:{flex:1},chatContent:{padding:16,paddingBottom:22},chatBubble:{maxWidth:'88%',padding:13,borderRadius:17,marginBottom:10},assistantBubble:{alignSelf:'flex-start',backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#F2DFE7',borderBottomLeftRadius:5},userBubble:{alignSelf:'flex-end',backgroundColor:DEEP,borderBottomRightRadius:5},chatBubbleText:{fontSize:14,lineHeight:21,color:'#634B57'},userBubbleText:{color:'#FFFFFF'},chatError:{color:'#B42345',fontSize:11,lineHeight:16,paddingHorizontal:15,paddingBottom:7},chatComposer:{flexDirection:'row',alignItems:'flex-end',gap:8,padding:12,backgroundColor:'#FFFFFF',borderTopWidth:1,borderColor:'#F1DFE7'},chatInput:{flex:1,maxHeight:110,minHeight:45,backgroundColor:'#FFF7FA',borderWidth:1,borderColor:'#EED5E0',borderRadius:16,paddingHorizontal:13,paddingVertical:11,color:'#593A49',fontSize:14},chatSend:{width:46,height:46,borderRadius:15,backgroundColor:DEEP,alignItems:'center',justifyContent:'center'},chatSendText:{fontSize:22,color:'#FFFFFF',fontWeight:'900'},
+  chatScreen:{flex:1,backgroundColor:PALE},chatHeader:{flexDirection:'row',alignItems:'center',gap:8,paddingHorizontal:20,paddingTop:18,paddingBottom:14,borderBottomWidth:1,borderColor:'#F1DFE7',backgroundColor:'#FFFFFF'},chatTitle:{fontSize:22,fontWeight:'900',letterSpacing:1,color:DEEP},chatSubtitle:{fontSize:12,color:'#987080',marginTop:4},chatList:{flex:1},chatContent:{padding:16,paddingBottom:22},chatBubble:{maxWidth:'88%',padding:13,borderRadius:17,marginBottom:10},assistantBubble:{alignSelf:'flex-start',backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#F2DFE7',borderBottomLeftRadius:5},userBubble:{alignSelf:'flex-end',backgroundColor:DEEP,borderBottomRightRadius:5},chatBubbleText:{fontSize:14,lineHeight:21,color:'#634B57'},userBubbleText:{color:'#FFFFFF'},chatError:{color:'#B42345',fontSize:11,lineHeight:16,paddingHorizontal:15,paddingBottom:7},chatComposer:{flexDirection:'row',alignItems:'flex-end',gap:8,padding:12,backgroundColor:'#FFFFFF',borderTopWidth:1,borderColor:'#F1DFE7'},chatInput:{flex:1,maxHeight:110,minHeight:45,backgroundColor:'#FFF7FA',borderWidth:1,borderColor:'#EED5E0',borderRadius:16,paddingHorizontal:13,paddingVertical:11,color:'#593A49',fontSize:14},chatSend:{width:46,height:46,borderRadius:15,backgroundColor:DEEP,alignItems:'center',justifyContent:'center'},chatSendText:{fontSize:22,color:'#FFFFFF',fontWeight:'900'},
   modalBackdrop:{flex:1,backgroundColor:'rgba(50,20,35,0.35)',justifyContent:'flex-end'},modalSheet:{backgroundColor:PALE,borderTopLeftRadius:28,borderTopRightRadius:28,padding:23,maxHeight:'88%',minHeight:'65%'},close:{alignSelf:'flex-end',padding:8},closeText:{color:DEEP,fontWeight:'700'},storyTitle:{fontSize:27,fontWeight:'900',color:'#63364A',marginTop:12,marginBottom:17},storyText:{fontSize:16,lineHeight:29,color:'#634B57'},endNote:{fontSize:14,fontWeight:'700',color:DEEP,marginTop:24,marginBottom:30}
 });
