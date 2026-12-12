@@ -24,7 +24,7 @@ export function getHaniModel() {
           // Debug builds use a registered Firebase App Check debug token.
           // Release builds use Play Integrity and must be distributed through
           // Google Play to obtain production attestation tokens.
-          provider: __DEV__ ? 'debug' : 'playIntegrity',
+          provider: (__DEV__ || process.env.EXPO_PUBLIC_APP_CHECK_DEBUG === 'true') ? 'debug' : 'playIntegrity',
         },
       });
 
