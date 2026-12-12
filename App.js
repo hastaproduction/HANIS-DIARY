@@ -90,9 +90,18 @@ export default function App() {
         if (!active) return;
         if (snapshot.exists()) {
           const cloud = snapshot.data() || {};
-          const remoteChat = Array.isArray(cloud.chatHistory) ? cloud.chatHistory.slice(-60) : [];
-          const remoteMemory = typeof cloud.personalMemory === 'string' ? cloud.personalMemory : '';
-          const remoteDiary = cloud.useDiaryContext === true;
+          const localChat = chatMessages.filter(item => item.id !== 'welcome').slice(-60);
+          const remoteChat = Array.isArray(cloud.chatHistory) ? cloud.chatHistory.slice(-60) : localChat;
+          const remoteMemory = typeof cloud.personalMemory === 'string' ? cloud.personalMemory : haniMemory;
+          const remoteDiary = typeof cloud.useDiaryContext === 'boolean' ? cloud.useDiaryContext : useDiaryContext;
+          if (!Array.isArray(cloud.chatHistory) || typeof cloud.personalMemory !== 'string' || typeof cloud.useDiaryContext !== 'boolean') {
+            await setDoc(reference, {
+              chatHistory: remoteChat,
+              personalMemory: remoteMemory,
+              useDiaryContext: remoteDiary,
+              updatedAt: serverTimestamp()
+            }, { merge: true });
+          }
           setChatMessages([{ id: 'welcome', role: 'assistant', text: 'Bonjour 💗 Je suis HANI AI. Je garde le fil de nos échanges pour mieux t’accompagner.' }, ...remoteChat]);
           setHaniMemory(remoteMemory);
           setMemoryDraft(remoteMemory);
@@ -240,13 +249,11 @@ export default function App() {
       const result = await chat.sendMessage(memoryContext + diaryContext + message);
       const reply = result.response.text();
       if (!reply || typeof reply !== 'string') throw new Error('Réponse invalide de Gemini.');
-      setChatMessages(current => {
-        const next = [...current, { id: String(Date.now()) + '-ai', role: 'assistant', text: reply }].slice(-61);
-        const savedHistory = next.filter(item => item.id !== 'welcome').slice(-60);
-        AsyncStorage.setItem('hani_ai_chat_history', JSON.stringify(savedHistory)).catch(() => {});
-        saveCloudHaniData({ chatHistory: savedHistory });
-        return next;
-      });
+      const nextMessages = [...updated, { id: String(Date.now()) + '-ai', role: 'assistant', text: reply }].slice(-61);
+      const savedHistory = nextMessages.filter(item => item.id !== 'welcome').slice(-60);
+      setChatMessages(nextMessages);
+      AsyncStorage.setItem('hani_ai_chat_history', JSON.stringify(savedHistory)).catch(() => {});
+      await saveCloudHaniData({ chatHistory: savedHistory });
     } catch (error) {
       const code = error && error.code ? error.code : '';
       if (code.includes('unauthenticated') || code.includes('permission-denied')) {
