@@ -22,24 +22,7 @@ export default function App() {
     setTab(nextTab);
   };
 
-  useEffect(() => {
-    if (authMode !== 'unlocked') return undefined;
-    const onHardwareBack = () => {
-      if (memoryModalVisible) { setMemoryModalVisible(false); return true; }
-      if (selectedStory) { setSelectedStory(null); return true; }
-      if (drawerVisible) { setDrawerVisible(false); return true; }
-      if (tabHistory.length > 0) {
-        const previousTab = tabHistory[tabHistory.length - 1];
-        setTabHistory(previous => previous.slice(0, -1));
-        setTab(previousTab);
-        return true;
-      }
-      if (tab !== 'Accueil') { setTab('Accueil'); return true; }
-      return false;
-    };
-    const subscription = BackHandler.addEventListener('hardwareBackPress', onHardwareBack);
-    return () => subscription.remove();
-  }, [authMode, memoryModalVisible, selectedStory, drawerVisible, tab, tabHistory]);
+
   const [entries, setEntries] = useState([]);
   const [draft, setDraft] = useState('');
   const [title, setTitle] = useState('');
@@ -66,6 +49,24 @@ export default function App() {
   const [memoryModalVisible, setMemoryModalVisible] = useState(false);
   const [chatHistoryReady, setChatHistoryReady] = useState(false);
   const [useDiaryContext, setUseDiaryContext] = useState(false);
+  useEffect(() => {
+    if (authMode !== 'unlocked') return undefined;
+    const onHardwareBack = () => {
+      if (memoryModalVisible) { setMemoryModalVisible(false); return true; }
+      if (selectedStory) { setSelectedStory(null); return true; }
+      if (drawerVisible) { setDrawerVisible(false); return true; }
+      if (tabHistory.length > 0) {
+        const previousTab = tabHistory[tabHistory.length - 1];
+        setTabHistory(previous => previous.slice(0, -1));
+        setTab(previousTab);
+        return true;
+      }
+      if (tab !== 'Accueil') { setTab('Accueil'); return true; }
+      return false;
+    };
+    const subscription = BackHandler.addEventListener('hardwareBackPress', onHardwareBack);
+    return () => subscription.remove();
+  }, [authMode, memoryModalVisible, selectedStory, drawerVisible, tab, tabHistory]);
   useEffect(() => {
     const restoreHaniMemory = async () => {
       try {
@@ -573,7 +574,7 @@ export default function App() {
           </View>
         </View>
       </Modal>
-      <Modal visible={!!selectedStory} animationType="slide" transparent onRequestClose={() => setSelectedStory(null)>
+      <Modal visible={!!selectedStory} animationType="slide" transparent onRequestClose={() => setSelectedStory(null)}>
         <View style={styles.modalBackdrop}><View style={styles.modalSheet}>
           <Pressable style={styles.close} onPress={() => setSelectedStory(null)}><Text style={styles.closeText}>Fermer ✕</Text></Pressable>
           {selectedStory && <ScrollView><Text style={styles.category}>{selectedStory.category.toUpperCase()} · HISTOIRE {selectedStory.id}/30</Text><Text style={styles.storyTitle}>{selectedStory.title}</Text><Text style={styles.storyText}>{selectedStory.text}</Text><Text style={styles.endNote}>Garde cette pensée près de ton cœur. 🌷</Text></ScrollView>}
