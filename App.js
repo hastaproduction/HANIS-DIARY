@@ -155,11 +155,16 @@ export default function App() {
       setChatMessages(nextMessages);
       AsyncStorage.setItem('hani_ai_chat_history', JSON.stringify(savedHistory)).catch(() => {});
     } catch (error) {
-      const code = error && error.code ? error.code : '';
-      if (code.includes('app-check') || code.includes('appcheck') || code.includes('attestation')) {
-        setChatError('La vérification de sécurité Firebase App Check doit être configurée pour cette version de test.');
+      const code = error && error.code ? String(error.code) : 'code indisponible';
+      const rawMessage = error && error.message ? String(error.message) : 'Aucun détail fourni par Firebase.';
+      const safeMessage = rawMessage
+        .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[clé masquée]')
+        .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi, '[adresse masquée]')
+        .slice(0, 220);
+      if (code.toLowerCase().includes('app-check') || code.toLowerCase().includes('appcheck') || code.toLowerCase().includes('attestation')) {
+        setChatError('Erreur Firebase App Check (' + code + ') : ' + safeMessage);
       } else {
-        setChatError('HANI AI ne peut pas répondre pour le moment. Vérifie la connexion Internet et la configuration Firebase AI Logic.');
+        setChatError('Erreur HANI AI (' + code + ') : ' + safeMessage);
       }
     } finally {
       setChatBusy(false);
