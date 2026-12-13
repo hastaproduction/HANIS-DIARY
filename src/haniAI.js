@@ -1,5 +1,4 @@
 import { getApp } from '@react-native-firebase/app';
-import { getAuth } from '@react-native-firebase/auth';
 import {
   ReactNativeFirebaseAppCheckProvider,
   initializeAppCheck,
@@ -16,7 +15,6 @@ export function getHaniModel() {
   if (!modelPromise) {
     modelPromise = (async () => {
       const app = getApp();
-      const auth = getAuth(app);
 
       const provider = new ReactNativeFirebaseAppCheckProvider();
       provider.configure({
@@ -36,7 +34,6 @@ export function getHaniModel() {
 
       const ai = getAI(app, {
         appCheck,
-        auth,
         backend: new GoogleAIBackend(),
       });
 
