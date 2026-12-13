@@ -36,3 +36,11 @@ npx expo start
 > Le projet est en cours de développement. Les fonctions de sécurité PIN/empreinte, photos, audio, calendrier et lettres enregistrables seront ajoutées et testées dans les prochaines étapes.
 
 <!-- Build workflow trigger: updated after workflow configuration fix. -->
+
+
+## Confidentialité et accès
+
+- Aucune connexion par e-mail ou mot de passe n'est nécessaire pour ouvrir l'application.
+- Le journal, les objectifs, les lettres, l'humeur et la mémoire de HANI AI sont conservés localement sur le téléphone.
+- Le code PIN et le déverrouillage biométrique protègent l'accès à l'application.
+- HANI AI utilise une connexion Internet pour interroger Gemini ; les données locales ne sont pas synchronisées vers un compte Firebase.
