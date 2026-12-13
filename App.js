@@ -3,9 +3,6 @@ import { SafeAreaView, View, Text, TextInput, Pressable, ScrollView, StyleSheet,
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import * as LocalAuthentication from 'expo-local-authentication';
-import { auth } from './src/firebase';
-import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from '@react-native-firebase/auth';
-import { getFirestore, doc, getDoc, setDoc, serverTimestamp } from '@react-native-firebase/firestore';
 import { getHaniModel } from './src/haniAI';
 import { stories } from './src/stories';
 
@@ -32,12 +29,6 @@ export default function App() {
   const [letterTitle, setLetterTitle] = useState('');
   const [letterDraft, setLetterDraft] = useState('');
   const [letters, setLetters] = useState([]);
-  const [firebaseReady, setFirebaseReady] = useState(false);
-  const [firebaseUser, setFirebaseUser] = useState(null);
-  const [loginEmail, setLoginEmail] = useState('');
-  const [loginPassword, setLoginPassword] = useState('');
-  const [loginBusy, setLoginBusy] = useState(false);
-  const [loginError, setLoginError] = useState('');
   const [chatMessages, setChatMessages] = useState([{ id: 'welcome', role: 'assistant', text: 'Bonjour 💗 Je suis HANI AI. Tu peux me parler de tes idées, de tes journées ou me poser tes questions.' }]);
   const [chatDraft, setChatDraft] = useState('');
   const [chatBusy, setChatBusy] = useState(false);
@@ -47,121 +38,6 @@ export default function App() {
   const [memoryModalVisible, setMemoryModalVisible] = useState(false);
   const [chatHistoryReady, setChatHistoryReady] = useState(false);
   const [useDiaryContext, setUseDiaryContext] = useState(false);
-  const [cloudSyncReady, setCloudSyncReady] = useState(false);
-  const [cloudSyncStatus, setCloudSyncStatus] = useState('Connexion au cloud…');
-  const OWNER_UID = 'CvDT82yyJ9Rzu4bvrwd1T2Cy5FG2';
-
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      if (user && user.uid === OWNER_UID) {
-        setFirebaseUser(user);
-      } else {
-        setFirebaseUser(null);
-        if (user) {
-          try { await signOut(auth); } catch (error) {}
-          setLoginError("Ce compte n'est pas autorisé à utiliser HANI'S DIARY.");
-        }
-      }
-      setFirebaseReady(true);
-    });
-    return unsubscribe;
-  }, []);
-
-  const saveCloudHaniData = async (data) => {
-    if (!firebaseUser) return;
-    try {
-      const reference = doc(getFirestore(), 'users', firebaseUser.uid, 'hani_ai', 'memory');
-      await setDoc(reference, { ...data, updatedAt: serverTimestamp() }, { merge: true });
-      setCloudSyncStatus('Mémoire synchronisée');
-    } catch (error) {
-      setCloudSyncStatus('Synchronisation en attente');
-    }
-  };
-
-  useEffect(() => {
-    if (!firebaseUser || !chatHistoryReady) return;
-    let active = true;
-    const syncFromCloud = async () => {
-      setCloudSyncReady(false);
-      setCloudSyncStatus('Synchronisation…');
-      try {
-        const reference = doc(getFirestore(), 'users', firebaseUser.uid, 'hani_ai', 'memory');
-        const snapshot = await getDoc(reference);
-        if (!active) return;
-        if (snapshot.exists()) {
-          const cloud = snapshot.data() || {};
-          const localChat = chatMessages.filter(item => item.id !== 'welcome').slice(-60);
-          const remoteChat = Array.isArray(cloud.chatHistory) ? cloud.chatHistory.slice(-60) : localChat;
-          const remoteMemory = typeof cloud.personalMemory === 'string' ? cloud.personalMemory : haniMemory;
-          const remoteDiary = typeof cloud.useDiaryContext === 'boolean' ? cloud.useDiaryContext : useDiaryContext;
-          if (!Array.isArray(cloud.chatHistory) || typeof cloud.personalMemory !== 'string' || typeof cloud.useDiaryContext !== 'boolean') {
-            await setDoc(reference, {
-              chatHistory: remoteChat,
-              personalMemory: remoteMemory,
-              useDiaryContext: remoteDiary,
-              updatedAt: serverTimestamp()
-            }, { merge: true });
-          }
-          setChatMessages([{ id: 'welcome', role: 'assistant', text: 'Bonjour 💗 Je suis HANI AI. Je garde le fil de nos échanges pour mieux t’accompagner.' }, ...remoteChat]);
-          setHaniMemory(remoteMemory);
-          setMemoryDraft(remoteMemory);
-          setUseDiaryContext(remoteDiary);
-          await Promise.all([
-            AsyncStorage.setItem('hani_ai_chat_history', JSON.stringify(remoteChat)),
-            AsyncStorage.setItem('hani_ai_personal_memory', remoteMemory),
-            AsyncStorage.setItem('hani_ai_use_diary_context', remoteDiary ? 'true' : 'false')
-          ]);
-        } else {
-          const localChat = chatMessages.filter(item => item.id !== 'welcome').slice(-60);
-          await setDoc(reference, {
-            chatHistory: localChat,
-            personalMemory: haniMemory,
-            useDiaryContext,
-            updatedAt: serverTimestamp()
-          });
-        }
-        if (active) {
-          setCloudSyncStatus('Mémoire synchronisée');
-          setCloudSyncReady(true);
-        }
-      } catch (error) {
-        if (active) {
-          setCloudSyncStatus('Cloud indisponible · données locales conservées');
-          setCloudSyncReady(true);
-        }
-      }
-    };
-    syncFromCloud();
-    return () => { active = false; };
-  }, [firebaseUser, chatHistoryReady]);
-
-  const handleLogin = async () => {
-    if (!loginEmail.trim() || !loginPassword) {
-      setLoginError('Entre ton adresse e-mail et ton mot de passe.');
-      return;
-    }
-    setLoginBusy(true);
-    setLoginError('');
-    try {
-      const credential = await signInWithEmailAndPassword(auth, loginEmail.trim(), loginPassword);
-      if (credential.user.uid !== OWNER_UID) {
-        await signOut(auth);
-        setLoginError("Ce compte n'est pas autorisé à utiliser HANI'S DIARY.");
-      }
-    } catch (error) {
-      const messages = {
-        'auth/invalid-credential': 'Adresse e-mail ou mot de passe incorrect.',
-        'auth/invalid-email': 'Adresse e-mail invalide.',
-        'auth/user-disabled': 'Ce compte a été désactivé.',
-        'auth/too-many-requests': 'Trop de tentatives. Réessaie plus tard.',
-        'auth/network-request-failed': 'Connexion Internet indisponible.'
-      };
-      setLoginError(`${messages[error.code] || 'Connexion impossible.'} (Code technique : ${error.code || 'inconnu'})`);
-    } finally {
-      setLoginBusy(false);
-    }
-  };
-
   useEffect(() => {
     const restoreHaniMemory = async () => {
       try {
@@ -190,7 +66,6 @@ export default function App() {
       const cleanMemory = memoryDraft.trim().slice(0, 5000);
       await AsyncStorage.setItem('hani_ai_personal_memory', cleanMemory);
       setHaniMemory(cleanMemory);
-      await saveCloudHaniData({ personalMemory: cleanMemory });
       setMemoryModalVisible(false);
       Alert.alert('Mémoire mise à jour', 'HANI AI utilisera ces informations dans ses prochaines réponses. 💗');
     } catch (error) {
@@ -205,7 +80,6 @@ export default function App() {
         await AsyncStorage.removeItem('hani_ai_personal_memory');
         setHaniMemory('');
         setMemoryDraft('');
-        await saveCloudHaniData({ personalMemory: '' });
       }}
     ]);
   };
@@ -216,19 +90,17 @@ export default function App() {
       { text: 'Effacer', style: 'destructive', onPress: async () => {
         await AsyncStorage.removeItem('hani_ai_chat_history');
         setChatMessages([{ id: 'welcome', role: 'assistant', text: 'Bonjour 💗 Je suis HANI AI. Tu peux me parler de tes idées, de tes journées ou me poser tes questions.' }]);
-        await saveCloudHaniData({ chatHistory: [] });
       }}
     ]);
   };
 
   const sendHaniMessage = async () => {
     const message = chatDraft.trim();
-    if (!message || chatBusy || !chatHistoryReady || !cloudSyncReady) return;
+    if (!message || chatBusy || !chatHistoryReady) return;
     const userMessage = { id: String(Date.now()), role: 'user', text: message };
     const updated = [...chatMessages, userMessage];
     setChatMessages(updated);
     try { await AsyncStorage.setItem('hani_ai_chat_history', JSON.stringify(updated.filter(item => item.id !== 'welcome').slice(-60))); } catch (error) {}
-    await saveCloudHaniData({ chatHistory: updated.filter(item => item.id !== 'welcome').slice(-60) });
     setChatDraft('');
     setChatError('');
     setChatBusy(true);
@@ -253,12 +125,9 @@ export default function App() {
       const savedHistory = nextMessages.filter(item => item.id !== 'welcome').slice(-60);
       setChatMessages(nextMessages);
       AsyncStorage.setItem('hani_ai_chat_history', JSON.stringify(savedHistory)).catch(() => {});
-      await saveCloudHaniData({ chatHistory: savedHistory });
     } catch (error) {
       const code = error && error.code ? error.code : '';
-      if (code.includes('unauthenticated') || code.includes('permission-denied')) {
-        setChatError('Accès refusé. Reconnecte-toi avec le compte propriétaire.');
-      } else if (code.includes('app-check') || code.includes('appcheck') || code.includes('attestation')) {
+      if (code.includes('app-check') || code.includes('appcheck') || code.includes('attestation')) {
         setChatError('La vérification de sécurité Firebase App Check doit être configurée pour cette version de test.');
       } else {
         setChatError('HANI AI ne peut pas répondre pour le moment. Vérifie la connexion Internet et la configuration Firebase AI Logic.');
@@ -548,7 +417,7 @@ export default function App() {
       <View style={styles.chatHeader}>
         <View style={{flex:1}}>
           <Text style={styles.chatTitle}>HANI AI ✿</Text>
-          <Text style={styles.chatSubtitle}>{!chatHistoryReady ? 'Restauration de ta mémoire…' : cloudSyncStatus}</Text>
+          <Text style={styles.chatSubtitle}>{!chatHistoryReady ? 'Restauration de ta mémoire…' : 'Mémoire conservée sur cet appareil'}</Text>
         </View>
         <Pressable style={styles.memoryButton} onPress={() => { setMemoryDraft(haniMemory); setMemoryModalVisible(true); }}>
           <Text style={styles.memoryButtonText}>🧠 Mémoire</Text>
@@ -565,7 +434,7 @@ export default function App() {
       {!!chatError && <Text style={styles.chatError}>{chatError}</Text>}
       <View style={styles.chatComposer}>
         <TextInput value={chatDraft} onChangeText={setChatDraft} placeholder="Écris ton message à HANI AI…" placeholderTextColor="#A98796" multiline style={styles.chatInput} accessibilityLabel="Message à HANI AI" />
-        <Pressable onPress={sendHaniMessage} disabled={chatBusy || !chatDraft.trim() || !chatHistoryReady || !cloudSyncReady} style={[styles.chatSend, (chatBusy || !chatDraft.trim()) && styles.disabledButton]}><Text style={styles.chatSendText}>➤</Text></Pressable>
+        <Pressable onPress={sendHaniMessage} disabled={chatBusy || !chatDraft.trim() || !chatHistoryReady} style={[styles.chatSend, (chatBusy || !chatDraft.trim()) && styles.disabledButton]}><Text style={styles.chatSendText}>➤</Text></Pressable>
       </View>
       </View>
       <Modal visible={memoryModalVisible} animationType="slide" transparent onRequestClose={() => setMemoryModalVisible(false)}>
@@ -575,7 +444,7 @@ export default function App() {
             <Text style={styles.storyTitle}>La mémoire de HANI AI 🧠</Text>
             <Text style={styles.body}>Écris ici les informations que tu souhaites que HANI AI retienne : tes préférences, tes projets, tes habitudes ou les détails importants. Tu peux les modifier ou les effacer quand tu veux.</Text>
             <TextInput value={memoryDraft} onChangeText={setMemoryDraft} multiline textAlignVertical="top" maxLength={5000} placeholder="Ex. J'aime les réponses courtes et douces..." placeholderTextColor="#A98796" style={[styles.input, styles.memoryInput]} />
-            <Text style={styles.memoryCounter}>{memoryDraft.length}/5000 caractères · Synchronisé avec ton compte privé</Text>
+            <Text style={styles.memoryCounter}>{memoryDraft.length}/5000 caractères · Conservée sur cet appareil</Text>
             <View style={styles.memoryToggleRow}>
               <View style={{flex:1}}>
                 <Text style={styles.memoryToggleTitle}>Autoriser l’accès à mon journal</Text>
@@ -584,7 +453,6 @@ export default function App() {
               <Switch value={useDiaryContext} onValueChange={async value => {
                 setUseDiaryContext(value);
                 try { await AsyncStorage.setItem('hani_ai_use_diary_context', value ? 'true' : 'false'); } catch (error) {}
-                await saveCloudHaniData({ useDiaryContext: value });
               }} trackColor={{false:'#DCC8D1',true:'#D88EAC'}} thumbColor="#FFFFFF" />
             </View>
             <Pressable style={styles.primaryButton} onPress={saveHaniMemory}><Text style={styles.primaryText}>Enregistrer ma mémoire</Text></Pressable>
@@ -596,70 +464,6 @@ export default function App() {
     </KeyboardAvoidingView>
   );
   const screens = {'Accueil':renderHome, 'Journal':renderJournal, 'Motivation':renderMotivation, 'Humeur':renderMood, 'Mes rêves':renderDreams, 'Lettres':renderLetters, 'HANI AI':renderHaniAI};
-
-  if (!firebaseReady) {
-    return (
-      <SafeAreaView style={styles.safe}>
-        <StatusBar barStyle="dark-content" backgroundColor={PALE} />
-        <View style={styles.authScreen}>
-          <Text style={styles.authFlower}>✿</Text>
-          <Text style={styles.brand}>HANI'S DIARY</Text>
-          <Text style={styles.authTitle}>Connexion sécurisée...</Text>
-          <Text style={styles.authDescription}>Préparation de ton espace personnel.</Text>
-        </View>
-      </SafeAreaView>
-    );
-  }
-
-  if (!firebaseUser) {
-    return (
-      <SafeAreaView style={styles.safe}>
-        <StatusBar barStyle="dark-content" backgroundColor={PALE} />
-        <View style={styles.authScreen}>
-          <Text style={styles.authFlower}>✿</Text>
-          <Text style={styles.brand}>HANI'S DIARY</Text>
-          <Text style={styles.authTitle}>Ton jardin secret t'attend.</Text>
-          <Text style={styles.authDescription}>Connecte-toi avec le compte privé autorisé.</Text>
-          <Text style={styles.loginLabel}>Adresse e-mail</Text>
-          <TextInput
-            value={loginEmail}
-            onChangeText={setLoginEmail}
-            placeholder="Adresse e-mail"
-            placeholderTextColor="#A98796"
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoCorrect={false}
-            textContentType="emailAddress"
-            style={styles.input}
-            accessibilityLabel="Adresse e-mail"
-          />
-          <Text style={styles.loginLabel}>Mot de passe</Text>
-          <TextInput
-            value={loginPassword}
-            onChangeText={setLoginPassword}
-            placeholder="Mot de passe"
-            placeholderTextColor="#A98796"
-            secureTextEntry
-            autoCapitalize="none"
-            textContentType="password"
-            style={styles.input}
-            accessibilityLabel="Mot de passe"
-            onSubmitEditing={handleLogin}
-            returnKeyType="go"
-          />
-          {!!loginError && <Text style={styles.loginError}>{loginError}</Text>}
-          <Pressable
-            style={[styles.primaryButton, loginBusy && styles.disabledButton]}
-            onPress={handleLogin}
-            disabled={loginBusy}
-          >
-            <Text style={styles.primaryText}>{loginBusy ? 'Connexion...' : 'Se connecter'}</Text>
-          </Pressable>
-          <Text style={styles.authFootnote}>Accès privé. La création de compte n'est pas disponible dans l'application.</Text>
-        </View>
-      </SafeAreaView>
-    );
-  }
 
   if (authMode !== 'unlocked') {
     return (
@@ -724,7 +528,7 @@ export default function App() {
 const styles = StyleSheet.create({
   safe:{flex:1,backgroundColor:PALE}, main:{flex:1}, content:{padding:20,paddingBottom:30},
   authScreen:{flex:1,justifyContent:'center',padding:28,backgroundColor:PALE},
-  loginLabel:{fontSize:12,fontWeight:'800',color:'#63364A',marginBottom:7,marginTop:8}, loginError:{fontSize:12,lineHeight:18,color:'#B42345',marginTop:3}, disabledButton:{opacity:0.6},
+  disabledButton:{opacity:0.6},
   authFlower:{fontSize:58,color:'#D88EAC',textAlign:'center',marginBottom:14},
   authTitle:{fontSize:25,fontWeight:'900',color:'#63364A',textAlign:'center',marginTop:22},
   authDescription:{fontSize:14,lineHeight:22,color:'#806675',textAlign:'center',marginTop:10,marginBottom:22},
