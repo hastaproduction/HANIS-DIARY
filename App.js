@@ -777,7 +777,10 @@ export default function App() {
                   <Switch value={autoSpeak} onValueChange={async value => {
                     setAutoSpeak(value);
                     try { await AsyncStorage.setItem('hani_ai_auto_speak', value ? 'true' : 'false'); } catch (error) {}
-                    if (!value) stopHaniSpeech();
+                    if (!value) {
+                      await stopHaniSpeech();
+                      if (continuousConversationRef.current && !voiceListening) startVoiceRecognition();
+                    }
                   }} trackColor={{false:'#DCC8D1',true:'#D88EAC'}} thumbColor="#FFFFFF" />
                 </View>
                 <View style={styles.drawerSettingRow}>
