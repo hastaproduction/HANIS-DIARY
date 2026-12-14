@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { SafeAreaView, View, Text, TextInput, Pressable, ScrollView, StyleSheet, StatusBar, Modal, Alert, KeyboardAvoidingView, Platform, Switch, BackHandler } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
@@ -24,6 +24,8 @@ export default function App() {
 
 
   const [entries, setEntries] = useState([]);
+  const [editingEntry, setEditingEntry] = useState(null);
+  const chatScrollRef = useRef(null);
   const [draft, setDraft] = useState('');
   const [title, setTitle] = useState('');
   const [selectedStory, setSelectedStory] = useState(null);
@@ -274,12 +276,27 @@ export default function App() {
       Alert.alert('Petit rappel', 'Écris quelques mots avant d’enregistrer.');
       return;
     }
-    const next = [{ id: String(Date.now()), title: title.trim() || 'Mon journal', text: draft.trim(), date: new Date().toLocaleDateString('fr-FR') }, ...entries];
+    const next = editingEntry
+      ? entries.map(item => item.id === editingEntry.id ? { ...item, title: title.trim() || 'Mon journal', text: draft.trim() } : item)
+      : [{ id: String(Date.now()), title: title.trim() || 'Mon journal', text: draft.trim(), date: new Date().toLocaleDateString('fr-FR') }, ...entries];
     setEntries(next);
     await AsyncStorage.setItem('hanis_diary_entries', JSON.stringify(next));
     setDraft('');
     setTitle('');
-    Alert.alert('Enregistré', 'Ton souvenir est conservé sur ce téléphone.');
+    setEditingEntry(null);
+    Alert.alert(editingEntry ? 'Modifications enregistrées' : 'Enregistré', editingEntry ? 'Ta page a été mise à jour sur ce téléphone.' : 'Ton souvenir est conservé sur ce téléphone.');
+  };
+
+  const editEntry = (item) => {
+    setEditingEntry(item);
+    setTitle(item.title || '');
+    setDraft(item.text || '');
+  };
+
+  const cancelEntryEdit = () => {
+    setEditingEntry(null);
+    setTitle('');
+    setDraft('');
   };
 
   const addGoal = async () => {
@@ -362,12 +379,13 @@ export default function App() {
   const renderJournal = () => (
     <ScrollView contentContainerStyle={styles.content}>
       <Header subtitle="Les mots que tu gardes pour toi." />
-      <Text style={styles.sectionTitle}>Nouvelle page</Text>
+      <Text style={styles.sectionTitle}>{editingEntry ? 'Modifier ma page' : 'Nouvelle page'}</Text>
       <TextInput value={title} onChangeText={setTitle} placeholder="Donne un titre à ta journée..." placeholderTextColor="#A98796" style={styles.input} />
       <TextInput value={draft} onChangeText={setDraft} placeholder="Raconte ta journée, tes pensées, tes petites victoires..." placeholderTextColor="#A98796" multiline textAlignVertical="top" style={[styles.input, styles.textArea]} />
-      <Pressable style={styles.primaryButton} onPress={saveEntry}><Text style={styles.primaryText}>Enregistrer mon souvenir</Text></Pressable>
+      <Pressable style={styles.primaryButton} onPress={saveEntry}><Text style={styles.primaryText}>{editingEntry ? 'Enregistrer les modifications' : 'Enregistrer mon souvenir'}</Text></Pressable>
+      {editingEntry && <Pressable style={styles.entryCancelButton} onPress={cancelEntryEdit}><Text style={styles.deleteText}>Annuler la modification</Text></Pressable>}
       <Text style={styles.sectionTitle}>Mes pages précédentes</Text>
-      {entries.length === 0 ? <Text style={styles.empty}>Tes écrits apparaîtront ici. Ta première page t'attend.</Text> : entries.map(item => <View key={item.id} style={styles.entryCard}><Text style={styles.entryDate}>{item.date}</Text><Text style={styles.cardTitle}>{item.title}</Text><Text style={styles.body}>{item.text}</Text></View>)}
+      {entries.length === 0 ? <Text style={styles.empty}>Tes écrits apparaîtront ici. Ta première page t'attend.</Text> : entries.map(item => <View key={item.id} style={styles.entryCard}><Text style={styles.entryDate}>{item.date}</Text><Text style={styles.cardTitle}>{item.title}</Text><Text style={styles.body}>{item.text}</Text><Pressable accessibilityRole="button" onPress={() => editEntry(item)} style={styles.entryEditButton}><Text style={styles.entryEditText}>✎ Modifier cette page</Text></Pressable></View>)}
     </ScrollView>
   );
 
@@ -464,7 +482,7 @@ export default function App() {
   const renderHaniAI = () => (
     <KeyboardAvoidingView
       style={styles.chatScreen}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       keyboardVerticalOffset={0}
     >
       <View style={{ flex: 1 }}>
@@ -478,7 +496,7 @@ export default function App() {
           <Text style={styles.memoryButtonText}>🧠 Mémoire</Text>
         </Pressable>
       </View>
-      <ScrollView style={styles.chatList} contentContainerStyle={styles.chatContent} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={chatScrollRef} style={styles.chatList} contentContainerStyle={styles.chatContent} keyboardShouldPersistTaps="handled" onContentSizeChange={() => chatScrollRef.current?.scrollToEnd({ animated: true })}>
         {chatMessages.map(item => (
           <View key={item.id} style={[styles.chatBubble, item.role === 'user' ? styles.userBubble : styles.assistantBubble]}>
             <Text style={[styles.chatBubbleText, item.role === 'user' && styles.userBubbleText]}>{item.text}</Text>
@@ -569,7 +587,7 @@ export default function App() {
     <SafeAreaView style={styles.safe}>
       <StatusBar barStyle="dark-content" backgroundColor={PALE} />
       <View style={styles.main}>{screens[tab]()}</View>
-      <View style={styles.nav}>{[{n:'Accueil',i:'⌂'},{n:'Journal',i:'▤'},{n:'HANI AI',i:'✿'},{n:'Humeur',i:'♡'},{n:'Mes rêves',i:'✧'}].map(x => <Pressable key={x.n} onPress={() => navigateTo(x.n)} style={styles.navItem}><Text style={[styles.navIcon, tab===x.n && styles.navActive]}>{x.i}</Text><Text style={[styles.navLabel, tab===x.n && styles.navActive]}>{x.n}</Text></Pressable>)}</View>
+      {tab !== 'HANI AI' && <View style={styles.nav}>{[{n:'Accueil',i:'⌂'},{n:'Journal',i:'▤'},{n:'HANI AI',i:'✿'},{n:'Humeur',i:'♡'},{n:'Mes rêves',i:'✧'}].map(x => <Pressable key={x.n} onPress={() => navigateTo(x.n)} style={styles.navItem}><Text style={[styles.navIcon, tab===x.n && styles.navActive]}>{x.i}</Text><Text style={[styles.navLabel, tab===x.n && styles.navActive]}>{x.n}</Text></Pressable>)}</View>}
       <Modal visible={drawerVisible} animationType="fade" transparent onRequestClose={() => setDrawerVisible(false)}>
         <View style={styles.drawerBackdrop}>
           <Pressable style={styles.drawerScrim} onPress={() => setDrawerVisible(false)} />
@@ -603,7 +621,7 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  safe:{flex:1,backgroundColor:PALE}, main:{flex:1}, content:{paddingHorizontal:16,paddingTop:14,paddingBottom:34,flexGrow:1},
+  safe:{flex:1,backgroundColor:PALE}, main:{flex:1}, content:{paddingHorizontal:16,paddingTop:22,paddingBottom:34,flexGrow:1},
   authScreen:{flex:1,justifyContent:'center',padding:28,backgroundColor:PALE},
   disabledButton:{opacity:0.6},
   authFlower:{fontSize:58,color:'#D88EAC',textAlign:'center',marginBottom:14},
@@ -617,11 +635,11 @@ const styles = StyleSheet.create({
   welcome:{backgroundColor:PINK,borderRadius:25,padding:22,marginBottom:18}, eyebrow:{fontSize:10,fontWeight:'800',letterSpacing:1.5,color:DEEP}, welcomeTitle:{fontSize:27,fontWeight:'800',color:'#63364A',marginTop:10,lineHeight:34}, body:{fontSize:13,lineHeight:21,color:'#806675',marginTop:7}, primaryButton:{backgroundColor:DEEP,padding:15,borderRadius:15,alignItems:'center',marginTop:17}, primaryText:{color:'#FFFFFF',fontWeight:'700',fontSize:14},
   statRow:{flexDirection:'row',gap:12,marginBottom:18}, stat:{flex:1,backgroundColor:'#FFFFFF',borderRadius:18,padding:16,borderWidth:1,borderColor:'#F2DFE7'},statNumber:{fontSize:25,fontWeight:'800',color:DEEP},statLabel:{fontSize:11,color:'#987080',marginTop:3},
   featureCard:{flexDirection:'row',alignItems:'center',gap:12,backgroundColor:'#FFFFFF',padding:17,borderRadius:19,borderWidth:1,borderColor:'#F2DFE7'},featureIcon:{fontSize:30},cardTitle:{fontSize:15,fontWeight:'800',color:'#63364A',marginTop:3},arrow:{fontSize:27,color:'#C17F9D',paddingHorizontal:5},sectionTitle:{fontSize:18,fontWeight:'800',color:'#63364A',marginTop:23,marginBottom:13},quickGrid:{flexDirection:'row',flexWrap:'wrap',gap:10},quick:{width:'47%',backgroundColor:'#FFFFFF',borderRadius:17,padding:14,borderWidth:1,borderColor:'#F2DFE7',flexGrow:1,flexShrink:1},quickIcon:{fontSize:23},quickText:{fontSize:12,fontWeight:'700',color:DEEP,marginTop:7},
-  input:{backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#EED5E0',borderRadius:15,padding:15,color:'#593A49',fontSize:14,marginBottom:12},textArea:{minHeight:155},empty:{color:'#987080',fontSize:13,lineHeight:21,backgroundColor:'#FFFFFF',padding:18,borderRadius:16,marginTop:8},entryCard:{backgroundColor:'#FFFFFF',padding:17,borderRadius:17,marginBottom:12,borderWidth:1,borderColor:'#F2DFE7'},entryDate:{fontSize:10,color:'#B17D94',fontWeight:'700',marginBottom:5},
+  input:{backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#EED5E0',borderRadius:15,padding:15,color:'#593A49',fontSize:14,marginBottom:12},textArea:{minHeight:155},entryEditButton:{alignSelf:'flex-start',marginTop:12,paddingVertical:9,paddingHorizontal:12,borderRadius:12,backgroundColor:'#F7DCE7'},entryEditText:{color:'#7D4059',fontWeight:'800',fontSize:12},entryCancelButton:{alignSelf:'center',padding:10},empty:{color:'#987080',fontSize:13,lineHeight:21,backgroundColor:'#FFFFFF',padding:18,borderRadius:16,marginTop:8},entryCard:{backgroundColor:'#FFFFFF',padding:17,borderRadius:17,marginBottom:12,borderWidth:1,borderColor:'#F2DFE7'},entryDate:{fontSize:10,color:'#B17D94',fontWeight:'700',marginBottom:5},
   moodToday:{flexDirection:'row',alignItems:'center',gap:14,backgroundColor:'#F7DCE7',padding:17,borderRadius:17},moodTodayEmoji:{fontSize:34},moodTodayText:{fontSize:16,fontWeight:'800',color:'#7D4059'},moodHistoryCard:{flexDirection:'row',alignItems:'center',gap:13,backgroundColor:'#FFFFFF',padding:15,borderRadius:16,marginBottom:9,borderWidth:1,borderColor:'#F2DFE7'},moodHistoryEmoji:{fontSize:27},
   motivationBanner:{backgroundColor:PINK,borderRadius:22,padding:20,marginBottom:18},bannerEmoji:{fontSize:28},bannerTitle:{fontSize:21,fontWeight:'800',color:'#63364A',marginTop:8},count:{fontSize:11,color:'#A27A8B',marginBottom:10,fontWeight:'700'},storyCard:{flexDirection:'row',alignItems:'center',gap:12,backgroundColor:'#FFFFFF',padding:14,borderRadius:17,marginBottom:10,borderWidth:1,borderColor:'#F2DFE7'},storyNumber:{width:42,height:42,borderRadius:14,backgroundColor:PINK,alignItems:'center',justifyContent:'center'},storyNumberText:{fontSize:14,fontWeight:'900',color:DEEP},category:{fontSize:9,fontWeight:'900',letterSpacing:1.2,color:'#B36F8C'},moodGrid:{flexDirection:'row',flexWrap:'wrap',gap:10},moodOption:{width:'31%',backgroundColor:'#FFFFFF',borderRadius:16,padding:13,alignItems:'center',borderWidth:1,borderColor:'#F2DFE7'},moodSelected:{backgroundColor:PINK,borderColor:'#D88EAC'},moodEmoji:{fontSize:27},nav:{flexDirection:'row',justifyContent:'space-around',backgroundColor:'#FFFFFF',paddingTop:10,paddingBottom:9,borderTopWidth:1,borderColor:'#F1DFE7'},navItem:{alignItems:'center',minWidth:55},navIcon:{fontSize:20,color:'#B99AA8'},navLabel:{fontSize:9,color:'#A78A98',marginTop:3},navActive:{color:DEEP,fontWeight:'900'},
   goalSummary:{backgroundColor:'#F7DCE7',padding:13,borderRadius:14,marginTop:14},goalSummaryText:{color:'#7D4059',fontWeight:'800',fontSize:12,textAlign:'center'},goalCard:{backgroundColor:'#FFFFFF',padding:15,borderRadius:17,marginBottom:10,borderWidth:1,borderColor:'#F2DFE7'},goalMain:{flexDirection:'row',alignItems:'center',gap:12},goalCheck:{fontSize:25,color:'#7D4059',width:30,textAlign:'center'},goalText:{fontSize:14,lineHeight:21,color:'#63364A',fontWeight:'700',flex:1},goalDone:{textDecorationLine:'line-through',color:'#A98796'},deleteButton:{alignSelf:'flex-end',paddingVertical:8,paddingHorizontal:10,marginTop:5},deleteText:{fontSize:11,color:'#B36F8C',fontWeight:'700'},
-  chatScreen:{flex:1,backgroundColor:PALE},chatHeader:{flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:14,paddingTop:10,paddingBottom:12,borderBottomWidth:1,borderColor:'#F1DFE7',backgroundColor:'#FFFFFF'},chatTitle:{fontSize:22,fontWeight:'900',letterSpacing:1,color:DEEP},chatSubtitle:{fontSize:12,color:'#987080',marginTop:4},chatList:{flex:1},chatContent:{padding:16,paddingBottom:22},chatBubble:{maxWidth:'88%',padding:13,borderRadius:17,marginBottom:10},assistantBubble:{alignSelf:'flex-start',backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#F2DFE7',borderBottomLeftRadius:5},userBubble:{alignSelf:'flex-end',backgroundColor:DEEP,borderBottomRightRadius:5},chatBubbleText:{fontSize:14,lineHeight:21,color:'#634B57',flexShrink:1},userBubbleText:{color:'#FFFFFF'},chatError:{color:'#B42345',fontSize:11,lineHeight:16,paddingHorizontal:15,paddingBottom:7},chatComposer:{flexDirection:'row',alignItems:'flex-end',gap:8,padding:12,backgroundColor:'#FFFFFF',borderTopWidth:1,borderColor:'#F1DFE7'},chatInput:{flex:1,maxHeight:110,minHeight:45,backgroundColor:'#FFF7FA',borderWidth:1,borderColor:'#EED5E0',borderRadius:16,paddingHorizontal:13,paddingVertical:11,color:'#593A49',fontSize:14},chatSend:{width:46,height:46,borderRadius:15,backgroundColor:DEEP,alignItems:'center',justifyContent:'center'},chatSendText:{fontSize:22,color:'#FFFFFF',fontWeight:'900'},
+  chatScreen:{flex:1,backgroundColor:PALE},chatHeader:{flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:14,paddingTop:6,paddingBottom:10,borderBottomWidth:1,borderColor:'#F1DFE7',backgroundColor:'#FFFFFF'},chatTitle:{fontSize:22,fontWeight:'900',letterSpacing:1,color:DEEP},chatSubtitle:{fontSize:12,color:'#987080',marginTop:4},chatList:{flex:1},chatContent:{padding:16,paddingBottom:22},chatBubble:{maxWidth:'88%',padding:13,borderRadius:17,marginBottom:10},assistantBubble:{alignSelf:'flex-start',backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#F2DFE7',borderBottomLeftRadius:5},userBubble:{alignSelf:'flex-end',backgroundColor:DEEP,borderBottomRightRadius:5},chatBubbleText:{fontSize:14,lineHeight:21,color:'#634B57',flexShrink:1},userBubbleText:{color:'#FFFFFF'},chatError:{color:'#B42345',fontSize:11,lineHeight:16,paddingHorizontal:15,paddingBottom:7},chatComposer:{flexDirection:'row',alignItems:'flex-end',gap:8,padding:12,backgroundColor:'#FFFFFF',borderTopWidth:1,borderColor:'#F1DFE7'},chatInput:{flex:1,maxHeight:110,minHeight:45,backgroundColor:'#FFF7FA',borderWidth:1,borderColor:'#EED5E0',borderRadius:16,paddingHorizontal:13,paddingVertical:11,color:'#593A49',fontSize:14},chatSend:{width:46,height:46,borderRadius:15,backgroundColor:DEEP,alignItems:'center',justifyContent:'center'},chatSendText:{fontSize:22,color:'#FFFFFF',fontWeight:'900'},
   drawerBackdrop:{flex:1,flexDirection:'row',backgroundColor:'rgba(50,20,35,0.35)'},drawerScrim:{flex:1},drawerPanel:{width:'82%',maxWidth:320,height:'100%',backgroundColor:PALE,paddingTop:38,paddingHorizontal:18,paddingBottom:18,borderTopRightRadius:24,borderBottomRightRadius:24},drawerHeader:{backgroundColor:PINK,borderRadius:20,padding:18,marginBottom:18},drawerFlower:{fontSize:32,color:'#D88EAC'},drawerBrand:{fontSize:19,fontWeight:'900',letterSpacing:1,color:DEEP,marginTop:6},drawerSubtitle:{fontSize:12,color:'#987080',marginTop:4},drawerItems:{paddingBottom:16},drawerItem:{minHeight:52,flexDirection:'row',alignItems:'center',paddingHorizontal:13,borderRadius:14,marginBottom:7,backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#F2DFE7'},drawerItemActive:{backgroundColor:PINK,borderColor:'#D88EAC'},drawerIcon:{fontSize:20,width:34},drawerLabel:{fontSize:14,fontWeight:'700',color:'#806675',flex:1},drawerLabelActive:{color:DEEP},drawerArrow:{fontSize:23,color:'#C17F9D'},drawerFooter:{fontSize:10,color:'#A98796',textAlign:'center',paddingTop:10},
   memoryButton:{paddingHorizontal:12,paddingVertical:10,borderRadius:13,backgroundColor:'#F7DCE7',flexShrink:0},memoryButtonText:{fontSize:12,fontWeight:'800',color:DEEP},memorySheet:{backgroundColor:PALE,borderTopLeftRadius:26,borderTopRightRadius:26,paddingHorizontal:20,paddingTop:14,maxHeight:'90%',width:'100%'},memorySheetContent:{paddingBottom:30},memoryInput:{minHeight:130,maxHeight:220,textAlignVertical:'top'},memoryCounter:{fontSize:10,color:'#A98796',textAlign:'right',marginTop:-5,marginBottom:12},memoryToggleRow:{flexDirection:'row',alignItems:'center',gap:12,backgroundColor:'#FFFFFF',padding:14,borderRadius:16,marginVertical:12,borderWidth:1,borderColor:'#F2DFE7'},memoryToggleTitle:{fontSize:13,fontWeight:'800',color:DEEP},memoryClearButton:{padding:13,alignItems:'center',marginTop:5},memoryClearText:{fontSize:12,color:'#B36F8C',fontWeight:'700'},
   modalBackdrop:{flex:1,backgroundColor:'rgba(50,20,35,0.35)',justifyContent:'flex-end'},modalSheet:{backgroundColor:PALE,borderTopLeftRadius:28,borderTopRightRadius:28,padding:23,maxHeight:'88%',minHeight:'65%'},close:{alignSelf:'flex-end',padding:8},closeText:{color:DEEP,fontWeight:'700'},storyTitle:{fontSize:27,fontWeight:'900',color:'#63364A',marginTop:12,marginBottom:17},storyText:{fontSize:16,lineHeight:29,color:'#634B57'},endNote:{fontSize:14,fontWeight:'700',color:DEEP,marginTop:24,marginBottom:30}
