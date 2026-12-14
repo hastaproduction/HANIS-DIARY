@@ -300,17 +300,8 @@ export default function App() {
       if (autoSpeak) speakHaniReply(reply, replyId);
       else if (continuousConversationRef.current) startVoiceRecognition();
     } catch (error) {
-      const code = error && error.code ? String(error.code) : 'code indisponible';
-      const rawMessage = error && error.message ? String(error.message) : 'Aucun détail fourni par Firebase.';
-      const safeMessage = rawMessage
-        .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[clé masquée]')
-        .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi, '[adresse masquée]')
-        .slice(0, 220);
-      if (code.toLowerCase().includes('app-check') || code.toLowerCase().includes('appcheck') || code.toLowerCase().includes('attestation')) {
-        setChatError('Erreur Firebase App Check (' + code + ') : ' + safeMessage);
-      } else {
-        setChatError('Erreur HANI AI (' + code + ') : ' + safeMessage);
-      }
+      console.warn('HANI AI indisponible :', error?.code || 'sans code');
+      setChatError('HANI AI est indisponible. Réessaie dans un instant.');
     } finally {
       setChatBusy(false);
     }
