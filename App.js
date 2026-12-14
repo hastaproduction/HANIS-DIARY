@@ -136,10 +136,23 @@ export default function App() {
     try {
       const conversation = updated.filter(item => item.id !== 'welcome').slice(-20);
       const model = await getHaniModel();
-      const history = conversation.slice(0, -1).map(item => ({
-        role: item.role === 'assistant' ? 'model' : 'user',
-        parts: [{ text: item.text }],
-      }));
+      // Gemini requires a clean conversation history. Failed sends can leave
+      // user-only messages in local history, so keep only completed user/assistant pairs.
+      const history = [];
+      let pendingUserMessage = null;
+      for (const item of conversation.slice(0, -1)) {
+        const text = typeof item.text === 'string' ? item.text.trim() : '';
+        if (!text) continue;
+        if (item.role === 'user') {
+          pendingUserMessage = text;
+        } else if (item.role === 'assistant' && pendingUserMessage) {
+          history.push(
+            { role: 'user', parts: [{ text: pendingUserMessage }] },
+            { role: 'model', parts: [{ text }] }
+          );
+          pendingUserMessage = null;
+        }
+      }
       const chat = model.startChat({ history });
       const memoryContext = haniMemory.trim()
         ? 'INFORMATIONS PERSONNELLES QUE L’UTILISATRICE A CHOISI DE TE FAIRE RETENIR (à utiliser avec discernement, sans les répéter inutilement) :\n' + haniMemory.trim() + '\n\n'
