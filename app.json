@@ -42,6 +42,14 @@
         {
           "microphonePermission": "HANI’S DIARY utilise le microphone pour enregistrer tes notes vocales."
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/icon.png",
+          "color": "#7D4059",
+          "defaultChannel": "writing-reminders"
+        }
       ]
     ],
     "icon": "./assets/icon.png"
