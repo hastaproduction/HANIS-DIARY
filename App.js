@@ -225,7 +225,14 @@ export default function App() {
         language: 'fr-FR',
         rate: 0.94,
         pitch: 1.02,
-        onDone: () => setSpeakingMessageId(null),
+        onDone: () => {
+          setSpeakingMessageId(null);
+          if (continuousConversationRef.current) {
+            setTimeout(() => {
+              if (continuousConversationRef.current) startVoiceRecognition();
+            }, 450);
+          }
+        },
         onStopped: () => setSpeakingMessageId(null),
         onError: () => setSpeakingMessageId(null)
       });
@@ -235,8 +242,8 @@ export default function App() {
     }
   };
 
-  const sendHaniMessage = async () => {
-    const message = chatDraft.trim();
+  const sendHaniMessage = async (spokenMessage) => {
+    const message = (typeof spokenMessage === 'string' ? spokenMessage : chatDraft).trim();
     if (!message || chatBusy || !chatHistoryReady) return;
     const userMessage = { id: String(Date.now()), role: 'user', text: message };
     let effectiveMemory = haniMemory;
@@ -290,7 +297,8 @@ export default function App() {
       const savedHistory = nextMessages.filter(item => item.id !== 'welcome').slice(-60);
       setChatMessages(nextMessages);
       AsyncStorage.setItem('hani_ai_chat_history', JSON.stringify(savedHistory)).catch(() => {});
-      speakHaniReply(reply, replyId);
+      if (autoSpeak) speakHaniReply(reply, replyId);
+      else if (continuousConversationRef.current) startVoiceRecognition();
     } catch (error) {
       const code = error && error.code ? String(error.code) : 'code indisponible';
       const rawMessage = error && error.message ? String(error.message) : 'Aucun détail fourni par Firebase.';
@@ -307,6 +315,14 @@ export default function App() {
       setChatBusy(false);
     }
   };
+
+  useEffect(() => {
+    if (!continuousConversation || !voiceFinalTranscript || voiceListening || chatBusy) return;
+    const transcript = voiceFinalTranscript;
+    setVoiceFinalTranscript('');
+    sendHaniMessage(transcript);
+  }, [voiceFinalTranscript, voiceListening, chatBusy, continuousConversation]);
+
   useEffect(() => {
     const prepareSecurity = async () => {
       try {
