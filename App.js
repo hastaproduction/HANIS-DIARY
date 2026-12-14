@@ -741,7 +741,7 @@ export default function App() {
           <View key={item.id} style={[styles.chatMessageRow, item.role === 'user' && styles.chatMessageRowUser]}>
             {item.role === 'assistant' && <Image source={require('./assets/hani-avatar.jpg')} style={styles.haniAvatar} />}
             <View style={[styles.chatBubble, item.role === 'user' ? styles.userBubble : styles.assistantBubble]}>
-              <Text style={[styles.chatBubbleText, item.role === 'user' && styles.userBubbleText]}>{item.text}</Text>
+              <Text selectable style={[styles.chatBubbleText, item.role === 'user' && styles.userBubbleText]}>{item.text}</Text>
               {item.role === 'assistant' && <Pressable accessibilityRole="button" accessibilityLabel={speakingMessageId === item.id ? 'Arrêter la lecture' : 'Écouter la réponse de Hani'} onPress={() => speakHaniReply(item.text, item.id)} style={styles.speakButton}><Text style={styles.speakButtonText}>{speakingMessageId === item.id ? '■ Arrêter' : '🔊 Écouter'}</Text></Pressable>}
             </View>
           </View>
