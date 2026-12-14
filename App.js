@@ -98,28 +98,35 @@ export default function App() {
     }
   });
 
-  const toggleVoiceInput = async () => {
-    if (voiceListening) {
-      ExpoSpeechRecognitionModule.stop();
-      return;
-    }
+  const startVoiceRecognition = async () => {
     try {
       const permission = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
       if (!permission.granted) {
         Alert.alert('Microphone non autorisé', 'Autorise HANI’S DIARY à utiliser le microphone dans les paramètres du téléphone.');
+        setContinuousConversation(false);
         return;
       }
       if (!ExpoSpeechRecognitionModule.isRecognitionAvailable()) {
         Alert.alert('Reconnaissance indisponible', 'Le service de reconnaissance vocale de Google doit être activé sur ce téléphone.');
+        setContinuousConversation(false);
         return;
       }
       setChatError('');
       setChatDraft('');
+      setVoiceFinalTranscript('');
       ExpoSpeechRecognitionModule.start({ lang: 'fr-FR', interimResults: true, maxAlternatives: 1, continuous: false, addsPunctuation: true });
     } catch (error) {
       setVoiceListening(false);
       Alert.alert('Commande vocale', 'Impossible de démarrer la reconnaissance vocale. Vérifie les autorisations du microphone.');
     }
+  };
+
+  const toggleVoiceInput = async () => {
+    if (voiceListening) {
+      ExpoSpeechRecognitionModule.stop();
+      return;
+    }
+    await startVoiceRecognition();
   };
   useEffect(() => {
     if (authMode !== 'unlocked') return undefined;
