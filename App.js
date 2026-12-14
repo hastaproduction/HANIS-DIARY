@@ -508,7 +508,7 @@ export default function App() {
       <Pressable style={styles.featureCard} onPress={() => navigateTo('Motivation')}>
         <Text style={styles.featureIcon}>🌷</Text><View style={{flex:1}}><Text style={styles.cardTitle}>Une dose de motivation</Text><Text style={styles.body}>Découvre 30 histoires pour nourrir ton courage et ton espoir.</Text></View><Text style={styles.arrow}>›</Text>
       </Pressable>
-      <Pressable style={[styles.featureCard, {marginTop:12}]} onPress={() => navigateTo('HANI AI')}><Text style={styles.featureIcon}>🤖</Text><View style={{flex:1}}><Text style={styles.cardTitle}>Discuter avec HANI AI</Text><Text style={styles.body}>Ton assistante personnelle est à portée de main.</Text></View><Text style={styles.arrow}>›</Text></Pressable>
+      <Pressable style={[styles.featureCard, {marginTop:12}]} onPress={() => navigateTo('HANI AI')}><Image source={require('./assets/hani-avatar.jpg')} style={[styles.featureIcon, {width:42,height:42,borderRadius:21}]} /><View style={{flex:1}}><Text style={styles.cardTitle}>Discuter avec HANI AI</Text><Text style={styles.body}>Ton assistante personnelle est à portée de main.</Text></View><Text style={styles.arrow}>›</Text></Pressable>
       <Text style={styles.sectionTitle}>Ton espace personnel</Text>
       <View style={styles.quickGrid}>
         {['Journal','Humeur','Mes rêves','Lettres'].map((name, i) => <Pressable key={name} style={styles.quick} onPress={() => navigateTo(name)}><Text style={styles.quickIcon}>{['📖','🌈','✨','💌'][i]}</Text><Text style={styles.quickText}>{name}</Text></Pressable>)}
@@ -760,9 +760,9 @@ export default function App() {
               <Text style={styles.drawerSubtitle}>Ton jardin secret 💗</Text>
             </View>
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.drawerItems}>
-              {[{n:'Accueil',i:'⌂'},{n:'Journal',i:'📖'},{n:'Motivation',i:'🌷'},{n:'Humeur',i:'🌈'},{n:'Mes rêves',i:'✨'},{n:'Lettres',i:'💌'},{n:'HANI AI',i:'🤖'}].map(item => (
+              {[{n:'Accueil',i:'⌂'},{n:'Journal',i:'📖'},{n:'Motivation',i:'🌷'},{n:'Humeur',i:'🌈'},{n:'Mes rêves',i:'✨'},{n:'Lettres',i:'💌'},{n:'HANI AI',i:'✿'}].map(item => (
                 <Pressable key={item.n} style={[styles.drawerItem, tab === item.n && styles.drawerItemActive]} onPress={() => navigateTo(item.n)}>
-                  <Text style={styles.drawerIcon}>{item.i}</Text>
+                  {item.n === 'HANI AI' ? <Image source={require('./assets/hani-avatar.jpg')} style={styles.drawerAvatar} /> : <Text style={styles.drawerIcon}>{item.i}</Text>}
                   <Text style={[styles.drawerLabel, tab === item.n && styles.drawerLabelActive]}>{item.n}</Text>
                   <Text style={styles.drawerArrow}>›</Text>
                 </Pressable>
