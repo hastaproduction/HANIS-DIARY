@@ -6,6 +6,9 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import { getHaniModel } from './src/haniAI';
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
 import * as Speech from 'expo-speech';
+import * as ImagePicker from 'expo-image-picker';
+import * as FileSystem from 'expo-file-system/legacy';
+import { Audio, Video, ResizeMode } from 'expo-av';
 import { stories } from './src/stories';
 
 const PINK = '#F7DCE7';
@@ -89,6 +92,10 @@ export default function App() {
 
   const [entries, setEntries] = useState([]);
   const [editingEntry, setEditingEntry] = useState(null);
+  const [entryAttachments, setEntryAttachments] = useState([]);
+  const [recording, setRecording] = useState(null);
+  const [playingAudioId, setPlayingAudioId] = useState(null);
+  const audioPlaybackRef = useRef(null);
   const chatScrollRef = useRef(null);
   const [draft, setDraft] = useState('');
   const [title, setTitle] = useState('');
@@ -517,18 +524,115 @@ export default function App() {
     loadPersonalData();
   }, []);
 
+  const persistJournalFile = async (uri, name = 'souvenir') => {
+    const directory = FileSystem.documentDirectory + 'journal-media/';
+    const directoryInfo = await FileSystem.getInfoAsync(directory);
+    if (!directoryInfo.exists) await FileSystem.makeDirectoryAsync(directory, { intermediates: true });
+    const cleanName = String(name || 'souvenir').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const extension = (uri.split('?')[0].match(/\.([a-zA-Z0-9]{2,5})$/) || [])[1] || 'dat';
+    const destination = directory + Date.now() + '-' + Math.floor(Math.random() * 100000) + '-' + cleanName.slice(0, 30) + '.' + extension;
+    await FileSystem.copyAsync({ from: uri, to: destination });
+    return destination;
+  };
+
+  const addJournalMedia = async () => {
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('Accès aux souvenirs', 'Autorise l’accès aux photos et vidéos pour les ajouter à ton journal.');
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], allowsMultipleSelection: true, selectionLimit: 10, quality: 0.85, videoMaxDuration: 180 });
+      if (result.canceled || !result.assets?.length) return;
+      const saved = [];
+      for (const asset of result.assets) {
+        const type = asset.type === 'video' ? 'video' : 'image';
+        const uri = await persistJournalFile(asset.uri, asset.fileName || (type === 'video' ? 'video' : 'photo'));
+        saved.push({ id: String(Date.now()) + '-' + saved.length, type, uri, name: asset.fileName || (type === 'video' ? 'Vidéo' : 'Photo') });
+      }
+      setEntryAttachments(previous => [...previous, ...saved]);
+    } catch (error) {
+      Alert.alert('Ajout impossible', 'Les photos ou vidéos n’ont pas pu être ajoutées. Réessaie.');
+    }
+  };
+
+  const startJournalRecording = async () => {
+    try {
+      const permission = await Audio.requestPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('Microphone non autorisé', 'Autorise le microphone pour enregistrer une note vocale.');
+        return;
+      }
+      await Audio.setAudioModeAsync({ allowsRecordingIOS: true, playsInSilentModeIOS: true });
+      const result = await Audio.Recording.createAsync(Audio.RecordingOptionsPresets.HIGH_QUALITY);
+      setRecording(result.recording);
+    } catch (error) {
+      Alert.alert('Enregistrement indisponible', 'Impossible de démarrer la note vocale. Vérifie le microphone.');
+    }
+  };
+
+  const stopJournalRecording = async () => {
+    if (!recording) return;
+    try {
+      await recording.stopAndUnloadAsync();
+      const uri = recording.getURI();
+      if (uri) {
+        const savedUri = await persistJournalFile(uri, 'note-vocale.m4a');
+        setEntryAttachments(previous => [...previous, { id: String(Date.now()), type: 'audio', uri: savedUri, name: 'Note vocale' }]);
+      }
+      setRecording(null);
+      await Audio.setAudioModeAsync({ allowsRecordingIOS: false, playsInSilentModeIOS: true });
+      Alert.alert('Note vocale enregistrée', 'Ta note a été ajoutée à ce souvenir.');
+    } catch (error) {
+      setRecording(null);
+      Alert.alert('Erreur', 'La note vocale n’a pas pu être enregistrée.');
+    }
+  };
+
+  const toggleJournalAudio = async (attachment) => {
+    try {
+      if (playingAudioId === attachment.id && audioPlaybackRef.current) {
+        await audioPlaybackRef.current.stopAsync();
+        await audioPlaybackRef.current.unloadAsync();
+        audioPlaybackRef.current = null;
+        setPlayingAudioId(null);
+        return;
+      }
+      if (audioPlaybackRef.current) {
+        await audioPlaybackRef.current.stopAsync();
+        await audioPlaybackRef.current.unloadAsync();
+      }
+      const result = await Audio.Sound.createAsync({ uri: attachment.uri }, { shouldPlay: true });
+      audioPlaybackRef.current = result.sound;
+      setPlayingAudioId(attachment.id);
+      result.sound.setOnPlaybackStatusUpdate(status => {
+        if (status.didJustFinish) {
+          result.sound.unloadAsync().catch(() => {});
+          if (audioPlaybackRef.current === result.sound) audioPlaybackRef.current = null;
+          setPlayingAudioId(null);
+        }
+      });
+    } catch (error) {
+      setPlayingAudioId(null);
+      Alert.alert('Lecture impossible', 'Cette note vocale ne peut pas être lue.');
+    }
+  };
+
+  const removeJournalAttachment = (id) => setEntryAttachments(previous => previous.filter(item => item.id !== id));
+
   const saveEntry = async () => {
-    if (!draft.trim()) {
-      Alert.alert('Petit rappel', 'Écris quelques mots avant d’enregistrer.');
+    if (!draft.trim() && entryAttachments.length === 0) {
+      Alert.alert('Petit rappel', 'Écris quelques mots ou ajoute une photo, une vidéo ou une note vocale.');
       return;
     }
     const next = editingEntry
-      ? entries.map(item => item.id === editingEntry.id ? { ...item, title: title.trim() || 'Mon journal', text: draft.trim() } : item)
-      : [{ id: String(Date.now()), title: title.trim() || 'Mon journal', text: draft.trim(), date: new Date().toLocaleDateString('fr-FR') }, ...entries];
+      ? entries.map(item => item.id === editingEntry.id ? { ...item, title: title.trim() || 'Mon journal', text: draft.trim(), attachments: entryAttachments } : item)
+      : [{ id: String(Date.now()), title: title.trim() || 'Mon journal', text: draft.trim(), attachments: entryAttachments, date: new Date().toLocaleDateString('fr-FR') }, ...entries];
     setEntries(next);
     await AsyncStorage.setItem('hanis_diary_entries', JSON.stringify(next));
     setDraft('');
     setTitle('');
+    setEntryAttachments([]);
     setEditingEntry(null);
     Alert.alert(editingEntry ? 'Modifications enregistrées' : 'Enregistré', editingEntry ? 'Ta page a été mise à jour sur ce téléphone.' : 'Ton souvenir est conservé sur ce téléphone.');
   };
@@ -537,12 +641,14 @@ export default function App() {
     setEditingEntry(item);
     setTitle(item.title || '');
     setDraft(item.text || '');
+    setEntryAttachments(Array.isArray(item.attachments) ? item.attachments : []);
   };
 
   const cancelEntryEdit = () => {
     setEditingEntry(null);
     setTitle('');
     setDraft('');
+    setEntryAttachments([]);
   };
 
   const addGoal = async () => {
@@ -633,10 +739,16 @@ export default function App() {
       <Text style={styles.sectionTitle}>{editingEntry ? 'Modifier ma page' : 'Nouvelle page'}</Text>
       <TextInput value={title} onChangeText={setTitle} placeholder="Donne un titre à ta journée..." placeholderTextColor="#A98796" style={styles.input} />
       <TextInput value={draft} onChangeText={setDraft} placeholder="Raconte ta journée, tes pensées, tes petites victoires..." placeholderTextColor="#A98796" multiline textAlignVertical="top" style={[styles.input, styles.textArea]} />
+      <View style={styles.mediaActions}>
+        <Pressable style={styles.mediaActionButton} onPress={addJournalMedia}><Text style={styles.mediaActionText}>＋ Photos / vidéos</Text></Pressable>
+        <Pressable style={[styles.mediaActionButton, recording && styles.mediaActionRecording]} onPress={recording ? stopJournalRecording : startJournalRecording}><Text style={styles.mediaActionText}>{recording ? '■ Arrêter la note' : '🎙 Note vocale'}</Text></Pressable>
+      </View>
+      {recording && <Text style={styles.recordingHint}>● Enregistrement en cours… appuie sur Arrêter lorsque tu as terminé.</Text>}
+      {entryAttachments.length > 0 && <View style={styles.attachmentDraftList}><Text style={styles.attachmentHeading}>Pièces jointes ({entryAttachments.length})</Text>{entryAttachments.map(item => <View key={item.id} style={styles.attachmentDraftRow}><Text style={styles.attachmentDraftText}>{item.type === 'image' ? '📷 Photo' : item.type === 'video' ? '🎬 Vidéo' : '🎙 Note vocale'} · {item.name}</Text><Pressable onPress={() => removeJournalAttachment(item.id)}><Text style={styles.attachmentRemove}>Retirer</Text></Pressable></View>)}</View>}
       <Pressable style={styles.primaryButton} onPress={saveEntry}><Text style={styles.primaryText}>{editingEntry ? 'Enregistrer les modifications' : 'Enregistrer mon souvenir'}</Text></Pressable>
       {editingEntry && <Pressable style={styles.entryCancelButton} onPress={cancelEntryEdit}><Text style={styles.deleteText}>Annuler la modification</Text></Pressable>}
       <Text style={styles.sectionTitle}>Mes pages précédentes</Text>
-      {entries.length === 0 ? <Text style={styles.empty}>Tes écrits apparaîtront ici. Ta première page t'attend.</Text> : entries.map(item => <View key={item.id} style={styles.entryCard}><Text style={styles.entryDate}>{item.date}</Text><Text style={styles.cardTitle}>{item.title}</Text><Text style={styles.body}>{item.text}</Text><Pressable accessibilityRole="button" onPress={() => editEntry(item)} style={styles.entryEditButton}><Text style={styles.entryEditText}>✎ Modifier cette page</Text></Pressable></View>)}
+      {entries.length === 0 ? <Text style={styles.empty}>Tes écrits apparaîtront ici. Ta première page t'attend.</Text> : entries.map(item => <View key={item.id} style={styles.entryCard}><Text style={styles.entryDate}>{item.date}</Text><Text style={styles.cardTitle}>{item.title}</Text>{item.text ? <Text style={styles.body}>{item.text}</Text> : null}{(item.attachments || []).map(media => <View key={media.id} style={styles.savedMediaBlock}>{media.type === 'image' ? <Image source={{ uri: media.uri }} style={styles.savedJournalImage} resizeMode="cover" /> : media.type === 'video' ? <View style={styles.savedVideo}><Video source={{ uri: media.uri }} style={styles.savedVideoPlayer} useNativeControls resizeMode={ResizeMode.CONTAIN} /></View> : <Pressable style={styles.savedAudioButton} onPress={() => toggleJournalAudio(media)}><Text style={styles.savedAudioText}>{playingAudioId === media.id ? 'Ⅱ Pause' : '▶ Écouter la note vocale'}</Text></Pressable>}</View>)}<Pressable accessibilityRole="button" onPress={() => editEntry(item)} style={styles.entryEditButton}><Text style={styles.entryEditText}>✎ Modifier cette page</Text></Pressable></View>)}
     </ScrollView>
     </View>
   );
@@ -990,7 +1102,7 @@ const styles = StyleSheet.create({
   welcome:{backgroundColor:PINK,borderRadius:25,padding:22,marginBottom:18}, eyebrow:{fontSize:10,fontWeight:'800',letterSpacing:1.5,color:DEEP}, welcomeTitle:{fontSize:27,fontWeight:'800',color:'#63364A',marginTop:10,lineHeight:34}, body:{fontSize:13,lineHeight:21,color:'#806675',marginTop:7}, primaryButton:{backgroundColor:DEEP,padding:15,borderRadius:15,alignItems:'center',marginTop:17}, primaryText:{color:'#FFFFFF',fontWeight:'700',fontSize:14},
   statRow:{flexDirection:'row',gap:12,marginBottom:18}, stat:{flex:1,backgroundColor:'#FFFFFF',borderRadius:18,padding:16,borderWidth:1,borderColor:'#F2DFE7'},statNumber:{fontSize:25,fontWeight:'800',color:DEEP},statLabel:{fontSize:11,color:'#987080',marginTop:3},
   featureCard:{flexDirection:'row',alignItems:'center',gap:12,backgroundColor:'#FFFFFF',padding:17,borderRadius:19,borderWidth:1,borderColor:'#F2DFE7'},featureIcon:{fontSize:30},featurePhoto:{width:48,height:48,borderRadius:13},quickPhoto:{width:58,height:58,borderRadius:15,marginBottom:5},navPhoto:{width:25,height:25,borderRadius:8,opacity:0.72},navPhotoActive:{opacity:1,borderWidth:1.5,borderColor:'#D88EAC'},drawerPhoto:{width:34,height:34,borderRadius:10,marginRight:4},cardTitle:{fontSize:15,fontWeight:'800',color:'#63364A',marginTop:3},arrow:{fontSize:27,color:'#C17F9D',paddingHorizontal:5},sectionTitle:{fontSize:18,fontWeight:'800',color:'#63364A',marginTop:23,marginBottom:13},quickGrid:{flexDirection:'row',flexWrap:'wrap',gap:10},quick:{width:'47%',backgroundColor:'#FFFFFF',borderRadius:17,padding:14,borderWidth:1,borderColor:'#F2DFE7',flexGrow:1,flexShrink:1},quickIcon:{fontSize:23},quickText:{fontSize:12,fontWeight:'700',color:DEEP,marginTop:7},
-  input:{backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#EED5E0',borderRadius:15,padding:15,color:'#593A49',fontSize:14,marginBottom:12},textArea:{minHeight:155},entryEditButton:{alignSelf:'flex-start',marginTop:12,paddingVertical:9,paddingHorizontal:12,borderRadius:12,backgroundColor:'#F7DCE7'},entryEditText:{color:'#7D4059',fontWeight:'800',fontSize:12},entryCancelButton:{alignSelf:'center',padding:10},empty:{color:'#987080',fontSize:13,lineHeight:21,backgroundColor:'#FFFFFF',padding:18,borderRadius:16,marginTop:8},entryCard:{backgroundColor:'#FFFFFF',padding:17,borderRadius:17,marginBottom:12,borderWidth:1,borderColor:'#F2DFE7'},entryDate:{fontSize:10,color:'#B17D94',fontWeight:'700',marginBottom:5},
+  mediaActions:{flexDirection:'row',flexWrap:'wrap',gap:9,marginBottom:12},mediaActionButton:{backgroundColor:'#F7DCE7',borderRadius:13,paddingVertical:12,paddingHorizontal:14,borderWidth:1,borderColor:'#EED5E0'},mediaActionRecording:{backgroundColor:'#F4B7C9',borderColor:'#C85C7D'},mediaActionText:{fontSize:12,fontWeight:'800',color:'#7D4059'},recordingHint:{fontSize:11,color:'#B42345',marginBottom:12,fontWeight:'700'},attachmentDraftList:{backgroundColor:'#FFFFFF',borderRadius:14,padding:12,marginBottom:12,borderWidth:1,borderColor:'#F2DFE7'},attachmentHeading:{fontSize:12,fontWeight:'900',color:'#7D4059',marginBottom:7},attachmentDraftRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingVertical:6},attachmentDraftText:{fontSize:11,color:'#806675',flex:1},attachmentRemove:{fontSize:11,color:'#B42345',fontWeight:'800',padding:5},savedMediaBlock:{marginTop:12},savedJournalImage:{width:'100%',height:220,borderRadius:14,backgroundColor:'#F7DCE7'},savedVideo:{width:'100%',height:220,borderRadius:14,overflow:'hidden',backgroundColor:'#24131D'},savedVideoPlayer:{width:'100%',height:220},savedAudioButton:{alignSelf:'flex-start',backgroundColor:'#FBEAF1',borderRadius:13,paddingVertical:11,paddingHorizontal:14},savedAudioText:{fontSize:12,fontWeight:'800',color:'#7D4059'},input:{backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#EED5E0',borderRadius:15,padding:15,color:'#593A49',fontSize:14,marginBottom:12},textArea:{minHeight:155},entryEditButton:{alignSelf:'flex-start',marginTop:12,paddingVertical:9,paddingHorizontal:12,borderRadius:12,backgroundColor:'#F7DCE7'},entryEditText:{color:'#7D4059',fontWeight:'800',fontSize:12},entryCancelButton:{alignSelf:'center',padding:10},empty:{color:'#987080',fontSize:13,lineHeight:21,backgroundColor:'#FFFFFF',padding:18,borderRadius:16,marginTop:8},entryCard:{backgroundColor:'#FFFFFF',padding:17,borderRadius:17,marginBottom:12,borderWidth:1,borderColor:'#F2DFE7'},entryDate:{fontSize:10,color:'#B17D94',fontWeight:'700',marginBottom:5},
   moodToday:{flexDirection:'row',alignItems:'center',gap:14,backgroundColor:'#F7DCE7',padding:17,borderRadius:17},moodTodayEmoji:{fontSize:34},moodTodayText:{fontSize:16,fontWeight:'800',color:'#7D4059'},moodHistoryCard:{flexDirection:'row',alignItems:'center',gap:13,backgroundColor:'#FFFFFF',padding:15,borderRadius:16,marginBottom:9,borderWidth:1,borderColor:'#F2DFE7'},moodHistoryEmoji:{fontSize:27},
   motivationBanner:{backgroundColor:PINK,borderRadius:22,padding:20,marginBottom:18},bannerEmoji:{fontSize:28},bannerTitle:{fontSize:21,fontWeight:'800',color:'#63364A',marginTop:8},count:{fontSize:11,color:'#A27A8B',marginBottom:10,fontWeight:'700'},storyCard:{flexDirection:'row',alignItems:'center',gap:12,backgroundColor:'#FFFFFF',padding:14,borderRadius:17,marginBottom:10,borderWidth:1,borderColor:'#F2DFE7'},storyNumber:{width:42,height:42,borderRadius:14,backgroundColor:PINK,alignItems:'center',justifyContent:'center'},storyNumberText:{fontSize:14,fontWeight:'900',color:DEEP},category:{fontSize:9,fontWeight:'900',letterSpacing:1.2,color:'#B36F8C'},moodGrid:{flexDirection:'row',flexWrap:'wrap',gap:10},moodOption:{width:'31%',backgroundColor:'#FFFFFF',borderRadius:16,padding:13,alignItems:'center',borderWidth:1,borderColor:'#F2DFE7'},moodSelected:{backgroundColor:PINK,borderColor:'#D88EAC'},moodEmoji:{fontSize:27},nav:{flexDirection:'row',justifyContent:'space-around',backgroundColor:'#FFFFFF',paddingTop:10,paddingBottom:9,borderTopWidth:1,borderColor:'#F1DFE7'},navItem:{alignItems:'center',minWidth:55},navIcon:{fontSize:20,color:'#B99AA8'},navLabel:{fontSize:9,color:'#A78A98',marginTop:3},navActive:{color:DEEP,fontWeight:'900'},
   goalSummary:{backgroundColor:'#F7DCE7',padding:13,borderRadius:14,marginTop:14},goalSummaryText:{color:'#7D4059',fontWeight:'800',fontSize:12,textAlign:'center'},goalCard:{backgroundColor:'#FFFFFF',padding:15,borderRadius:17,marginBottom:10,borderWidth:1,borderColor:'#F2DFE7'},goalMain:{flexDirection:'row',alignItems:'center',gap:12},goalCheck:{fontSize:25,color:'#7D4059',width:30,textAlign:'center'},goalText:{fontSize:14,lineHeight:21,color:'#63364A',fontWeight:'700',flex:1},goalDone:{textDecorationLine:'line-through',color:'#A98796'},deleteButton:{alignSelf:'flex-end',paddingVertical:8,paddingHorizontal:10,marginTop:5},deleteText:{fontSize:11,color:'#B36F8C',fontWeight:'700'},
