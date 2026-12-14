@@ -12,14 +12,31 @@ const PINK = '#F7DCE7';
 const DEEP = '#7D4059';
 const PALE = '#FFF7FA';
 
-// HANI AI n'enregistre automatiquement que les souvenirs demandés explicitement.
+// Les souvenirs explicites sont prioritaires. Les préférences et projets stables
+// peuvent aussi être retenus automatiquement, sans enregistrer de données sensibles.
 const extractExplicitMemory = (message) => {
   const match = String(message || '').trim().match(/^(?:hani(?:\s+ai)?[,:;\s-]*)?(?:souviens[- ]toi(?:\s+(?:que|de))?|mémorise(?:\s+(?:que|de))?|memorise(?:\s+(?:que|de))?|retiens(?:\s+(?:que|de))?|n['’]oublie pas(?:\s+(?:que|de))?|garde en mémoire(?:\s+(?:que|de))?|garde en memoire(?:\s+(?:que|de))?)\s*[:,-]?\s*(.+)$/i);
   if (!match || !match[1] || match[1].length < 3) return null;
   const fact = match[1].trim().replace(/[.!?]+$/, '');
-  if (/^(?:mon )?(?:mot de passe|code pin|code secret|numéro de carte|numero de carte)/i.test(fact)) return null;
+  if (/mot de passe|code pin|code secret|numéro de carte|numero de carte|donnée médicale|donnee medicale|diagnostic|religion|orientation sexuelle|opinion politique/i.test(fact)) return null;
   return fact.slice(0, 600);
 };
+
+const extractStableMemory = (message) => {
+  const value = String(message || '').trim();
+  if (value.length < 12 || value.length > 260) return null;
+  if (!/^(?:je préfère|je prefere|j'aime|j’aime|je n'aime pas|je n’aime pas|mon objectif est|mon projet est|je travaille sur|je développe|je developpe|je souhaite apprendre|je veux apprendre)\b/i.test(value)) return null;
+  if (/mot de passe|code pin|code secret|santé|sante|maladie|médicament|medicament|religion|politique|orientation sexuelle/i.test(value)) return null;
+  return value.replace(/[.!?]+$/, '');
+};
+
+const cleanHaniReply = (value) => String(value || '')
+  .replace(/^\s{0,3}#{1,6}\s*/gm, '')
+  .replace(/\*{1,3}([^*]+)\*{1,3}/g, '$1')
+  .replace(/\*{1,3}/g, '')
+  .replace(/(^|\s)#+(?=\S)/g, '$1')
+  .replace(/\n{3,}/g, '\n\n')
+  .trim();
 
 export default function App() {
   const [tab, setTab] = useState('Accueil');
@@ -248,10 +265,14 @@ export default function App() {
     const userMessage = { id: String(Date.now()), role: 'user', text: message };
     let effectiveMemory = haniMemory;
     const requestedMemory = extractExplicitMemory(message);
-    if (requestedMemory) {
-      const alreadyKnown = haniMemory.split('\n').some(line => line.trim().replace(/^[-•]\s*/, '').toLocaleLowerCase() === requestedMemory.toLocaleLowerCase());
+    const stableMemory = requestedMemory || extractStableMemory(message);
+    if (stableMemory) {
+      const normalized = stableMemory.toLocaleLowerCase().replace(/[.!?]+$/, '');
+      const alreadyKnown = haniMemory.split('\n').some(line =>
+        line.trim().replace(/^[-•]\s*/, '').toLocaleLowerCase().replace(/[.!?]+$/, '') === normalized
+      );
       if (!alreadyKnown) {
-        effectiveMemory = [haniMemory.trim(), '• ' + requestedMemory].filter(Boolean).join('\n').slice(-5000);
+        effectiveMemory = [haniMemory.trim(), '• ' + stableMemory].filter(Boolean).join('\n').slice(-5000);
         setHaniMemory(effectiveMemory);
         AsyncStorage.setItem('hani_ai_personal_memory', effectiveMemory).catch(() => {});
       }
@@ -290,7 +311,7 @@ export default function App() {
         ? 'EXTRAITS DU JOURNAL QUE L’UTILISATRICE A AUTORISÉ À UTILISER POUR CET ÉCHANGE :\n' + entries.slice(0, 5).map(item => (item.date || '') + ' — ' + (item.title || 'Souvenir') + ' : ' + (item.text || '').slice(0, 700)).join('\n') + '\n\n'
         : '';
       const result = await chat.sendMessage(memoryContext + diaryContext + message);
-      const reply = result.response.text();
+      const reply = cleanHaniReply(result.response.text());
       if (!reply || typeof reply !== 'string') throw new Error('Réponse invalide de Gemini.');
       const replyId = String(Date.now()) + '-ai';
       const nextMessages = [...updated, { id: replyId, role: 'assistant', text: reply }].slice(-61);
