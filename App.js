@@ -40,10 +40,34 @@ const cleanHaniReply = (value) => String(value || '')
 
 export default function App() {
   const [tab, setTab] = useState('Accueil');
+  const [launchVisible, setLaunchVisible] = useState(true);
+  const launchOpacity = useRef(new Animated.Value(0)).current;
+  const launchScale = useRef(new Animated.Value(0.72)).current;
+  const launchGlow = useRef(new Animated.Value(0.35)).current;
   const [tabHistory, setTabHistory] = useState([]);
   const [drawerVisible, setDrawerVisible] = useState(false);
   const drawerTranslateX = useRef(new Animated.Value(-340)).current;
   const drawerBackdropOpacity = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const glow = Animated.loop(Animated.sequence([
+      Animated.timing(launchGlow, { toValue: 0.9, duration: 850, useNativeDriver: true }),
+      Animated.timing(launchGlow, { toValue: 0.35, duration: 850, useNativeDriver: true })
+    ]));
+    glow.start();
+    Animated.sequence([
+      Animated.parallel([
+        Animated.timing(launchOpacity, { toValue: 1, duration: 900, useNativeDriver: true }),
+        Animated.spring(launchScale, { toValue: 1, damping: 12, stiffness: 90, mass: 0.8, useNativeDriver: true })
+      ]),
+      Animated.delay(1650),
+      Animated.timing(launchOpacity, { toValue: 0, duration: 450, useNativeDriver: true })
+    ]).start(({ finished }) => {
+      if (finished) setLaunchVisible(false);
+      glow.stop();
+    });
+    return () => glow.stop();
+  }, [launchOpacity, launchScale, launchGlow]);
 
   useEffect(() => {
     if (!drawerVisible) return;
@@ -801,6 +825,30 @@ export default function App() {
   );
   const screens = {'Accueil':renderHome, 'Journal':renderJournal, 'Motivation':renderMotivation, 'Humeur':renderMood, 'Mes rêves':renderDreams, 'Lettres':renderLetters, 'HANI AI':renderHaniAI};
 
+  if (launchVisible) {
+    return (
+      <View style={styles.launchScreen}>
+        <StatusBar barStyle="light-content" backgroundColor="#24131D" />
+        <View style={styles.launchStars}>
+          <Text style={[styles.launchStar, { top: '17%', left: '17%' }]}>✦</Text>
+          <Text style={[styles.launchStar, { top: '25%', right: '16%', fontSize: 12 }]}>✧</Text>
+          <Text style={[styles.launchStar, { bottom: '24%', left: '22%', fontSize: 11 }]}>✧</Text>
+          <Text style={[styles.launchStar, { bottom: '19%', right: '20%' }]}>✦</Text>
+        </View>
+        <Animated.View style={[styles.launchGlow, { opacity: launchGlow }]} />
+        <Animated.View style={[styles.launchContent, { opacity: launchOpacity, transform: [{ scale: launchScale }] }]}>
+          <View style={styles.launchLogoFrame}>
+            <Image source={require('./assets/icon.png')} style={styles.launchLogo} resizeMode="contain" />
+          </View>
+          <Text style={styles.launchBrand}>HANI'S DIARY</Text>
+          <Text style={styles.launchTagline}>Chaque jour mérite son histoire.</Text>
+          <View style={styles.launchLoadingTrack}><View style={styles.launchLoadingFill} /></View>
+        </Animated.View>
+        <Text style={styles.launchFooter}>TON JARDIN SECRET</Text>
+      </View>
+    );
+  }
+
   if (authMode !== 'unlocked') {
     return (
       <SafeAreaView style={styles.safe}>
@@ -917,6 +965,18 @@ export default function App() {
 
 const styles = StyleSheet.create({
   safe:{flex:1,backgroundColor:PALE}, main:{flex:1}, page:{flex:1},content:{paddingHorizontal:16,paddingTop:18,paddingBottom:34,flexGrow:1},
+  launchScreen:{flex:1,backgroundColor:'#24131D',alignItems:'center',justifyContent:'center',overflow:'hidden'},
+  launchStars:{...StyleSheet.absoluteFillObject},
+  launchStar:{position:'absolute',fontSize:16,color:'#F6C6D9',opacity:0.8},
+  launchGlow:{position:'absolute',width:270,height:270,borderRadius:135,backgroundColor:'#A94F78',shadowColor:'#F3A9C8',shadowOpacity:0.9,shadowRadius:55,elevation:20},
+  launchContent:{alignItems:'center',justifyContent:'center'},
+  launchLogoFrame:{width:154,height:154,borderRadius:42,backgroundColor:'#FFF7FA',borderWidth:2,borderColor:'#F2B9D0',alignItems:'center',justifyContent:'center',padding:9,shadowColor:'#F3A9C8',shadowOpacity:0.45,shadowRadius:28,elevation:16},
+  launchLogo:{width:'100%',height:'100%',borderRadius:32},
+  launchBrand:{fontSize:25,fontWeight:'900',letterSpacing:3.2,color:'#FFF7FA',marginTop:30},
+  launchTagline:{fontSize:13,letterSpacing:0.5,color:'#E9B8CB',marginTop:10},
+  launchLoadingTrack:{width:112,height:3,borderRadius:3,backgroundColor:'rgba(255,255,255,0.18)',overflow:'hidden',marginTop:30},
+  launchLoadingFill:{width:'72%',height:3,borderRadius:3,backgroundColor:'#F3A9C8',alignSelf:'center'},
+  launchFooter:{position:'absolute',bottom:38,fontSize:9,fontWeight:'800',letterSpacing:2.5,color:'#C995AA'},
   authScreen:{flex:1,justifyContent:'center',padding:28,backgroundColor:PALE},
   disabledButton:{opacity:0.6},
   authFlower:{fontSize:58,color:'#D88EAC',textAlign:'center',marginBottom:14},
