@@ -6,6 +6,7 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import { getHaniModel } from './src/haniAI';
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
 import * as Speech from 'expo-speech';
+import * as Notifications from 'expo-notifications';
 import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Audio, Video, ResizeMode } from 'expo-av';
@@ -93,6 +94,11 @@ export default function App() {
   const [entries, setEntries] = useState([]);
   const [editingEntry, setEditingEntry] = useState(null);
   const [entryAttachments, setEntryAttachments] = useState([]);
+  const [reminderModalVisible, setReminderModalVisible] = useState(false);
+  const [reminderEnabled, setReminderEnabled] = useState(false);
+  const [reminderTime, setReminderTime] = useState('20:00');
+  const [reminderFrequency, setReminderFrequency] = useState('daily');
+  const [reminderWeekday, setReminderWeekday] = useState(2);
   const [recording, setRecording] = useState(null);
   const [playingAudioId, setPlayingAudioId] = useState(null);
   const audioPlaybackRef = useRef(null);
@@ -179,9 +185,30 @@ export default function App() {
     await startVoiceRecognition();
   };
   useEffect(() => {
+    const restoreReminderSettings = async () => {
+      try {
+        const [enabled, time, frequency, weekday] = await Promise.all([
+          AsyncStorage.getItem('hanis_diary_reminder_enabled'),
+          AsyncStorage.getItem('hanis_diary_reminder_time'),
+          AsyncStorage.getItem('hanis_diary_reminder_frequency'),
+          AsyncStorage.getItem('hanis_diary_reminder_weekday')
+        ]);
+        setReminderEnabled(enabled === 'true');
+        if (time && /^([01]\\d|2[0-3]):[0-5]\\d$/.test(time)) setReminderTime(time);
+        if (frequency === 'weekly' || frequency === 'daily') setReminderFrequency(frequency);
+        if (weekday && /^[1-7]$/.test(weekday)) setReminderWeekday(Number(weekday));
+      } catch (error) {
+        console.warn('Rappels : impossible de restaurer les préférences.');
+      }
+    };
+    restoreReminderSettings();
+  }, []);
+
+  useEffect(() => {
     if (authMode !== 'unlocked') return undefined;
     const onHardwareBack = () => {
       if (memoryModalVisible) { setMemoryModalVisible(false); return true; }
+      if (reminderModalVisible) { setReminderModalVisible(false); return true; }
       if (selectedStory) { setSelectedStory(null); return true; }
       if (drawerVisible) { setDrawerVisible(false); return true; }
       if (tabHistory.length > 0) {
@@ -620,6 +647,64 @@ export default function App() {
 
   const removeJournalAttachment = (id) => setEntryAttachments(previous => previous.filter(item => item.id !== id));
 
+  const saveWritingReminder = async () => {
+    if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(reminderTime)) {
+      Alert.alert('Heure invalide', 'Entre une heure au format 20:00.');
+      return;
+    }
+    try {
+      const previousId = await AsyncStorage.getItem('hanis_diary_reminder_notification_id');
+      if (previousId) {
+        try { await Notifications.cancelScheduledNotificationAsync(previousId); } catch (error) {}
+      }
+      const [hour, minute] = reminderTime.split(':').map(Number);
+      if (reminderEnabled) {
+        if (Platform.OS === 'android') {
+          await Notifications.setNotificationChannelAsync('writing-reminders', {
+            name: 'Rappels du journal', importance: Notifications.AndroidImportance.DEFAULT,
+            vibrationPattern: [0, 250, 150, 250], lightColor: '#D88EAC'
+          });
+        }
+        let permission = await Notifications.getPermissionsAsync();
+        if (!permission.granted) permission = await Notifications.requestPermissionsAsync();
+        if (!permission.granted) {
+          setReminderEnabled(false);
+          await AsyncStorage.setItem('hanis_diary_reminder_enabled', 'false');
+          Alert.alert('Autorisation nécessaire', 'Autorise les notifications de HANI’S DIARY dans les paramètres Android pour recevoir tes rappels.');
+          return;
+        }
+        const trigger = reminderFrequency === 'weekly'
+          ? { type: Notifications.SchedulableTriggerInputTypes.WEEKLY, weekday: reminderWeekday, hour, minute, channelId: 'writing-reminders' }
+          : { type: Notifications.SchedulableTriggerInputTypes.DAILY, hour, minute, channelId: 'writing-reminders' };
+        const id = await Notifications.scheduleNotificationAsync({
+          content: {
+            title: 'Un petit moment pour toi 💗',
+            body: 'Prends quelques minutes pour écrire dans ton journal HANI’S DIARY.',
+            sound: false,
+            data: { screen: 'Journal' }
+          },
+          trigger
+        });
+        await AsyncStorage.setItem('hanis_diary_reminder_notification_id', id);
+      } else {
+        await AsyncStorage.removeItem('hanis_diary_reminder_notification_id');
+      }
+      await Promise.all([
+        AsyncStorage.setItem('hanis_diary_reminder_enabled', reminderEnabled ? 'true' : 'false'),
+        AsyncStorage.setItem('hanis_diary_reminder_time', reminderTime),
+        AsyncStorage.setItem('hanis_diary_reminder_frequency', reminderFrequency),
+        AsyncStorage.setItem('hanis_diary_reminder_weekday', String(reminderWeekday))
+      ]);
+      setReminderModalVisible(false);
+      Alert.alert(reminderEnabled ? 'Rappel programmé 💗' : 'Rappel désactivé', reminderEnabled
+        ? `HANI’S DIARY te rappellera d’écrire ${reminderFrequency === 'daily' ? 'chaque jour' : 'chaque semaine'} à ${reminderTime}.`
+        : 'Tu ne recevras plus de rappel pour écrire.');
+    } catch (error) {
+      console.warn('Rappel non programmé :', error?.message || error);
+      Alert.alert('Rappel indisponible', 'Impossible de programmer le rappel. Vérifie les autorisations de notification de ton téléphone.');
+    }
+  };
+
   const saveEntry = async () => {
     if (!draft.trim() && entryAttachments.length === 0) {
       Alert.alert('Petit rappel', 'Écris quelques mots ou ajoute une photo, une vidéo ou une note vocale.');
@@ -1029,6 +1114,12 @@ export default function App() {
                   <Text style={styles.drawerArrow}>›</Text>
                 </Pressable>
               ))}
+              <Text style={styles.drawerSectionTitle}>TON RYTHME</Text>
+              <Pressable style={styles.drawerAction} onPress={() => { setDrawerVisible(false); setReminderModalVisible(true); }}>
+                <Text style={styles.drawerActionIcon}>◷</Text>
+                <Text style={styles.drawerActionText}>Rappels d’écriture</Text>
+                <Text style={styles.drawerActionCount}>{reminderEnabled ? reminderTime : 'Off'}</Text>
+              </Pressable>
               {tab === 'HANI AI' && <>
                 <Pressable style={styles.drawerAction} onPress={startNewConversation}><Text style={styles.drawerActionIcon}>＋</Text><Text style={styles.drawerActionText}>Nouvelle conversation</Text></Pressable>
                 <Pressable style={styles.drawerAction} onPress={() => { setDrawerVisible(false); setChatHistoryVisible(true); }}><Text style={styles.drawerActionIcon}>◷</Text><Text style={styles.drawerActionText}>Mes conversations</Text><Text style={styles.drawerActionCount}>{chatSessions.length}</Text></Pressable>
@@ -1063,6 +1154,36 @@ export default function App() {
             </ScrollView>
             <Text style={styles.drawerFooter}>Un espace rien qu'à toi · Version 1.0</Text>
           </Animated.View>
+        </View>
+      </Modal>
+      <Modal visible={reminderModalVisible} animationType="slide" transparent onRequestClose={() => setReminderModalVisible(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.reminderSheet}>
+            <Pressable style={styles.close} onPress={() => setReminderModalVisible(false)}><Text style={styles.closeText}>Fermer ✕</Text></Pressable>
+            <Text style={styles.reminderTitle}>Un rendez-vous avec toi 💗</Text>
+            <Text style={styles.body}>Choisis quand HANI’S DIARY doit te rappeler de prendre un moment pour écrire.</Text>
+            <View style={styles.reminderToggleRow}>
+              <View style={{flex:1}}>
+                <Text style={styles.drawerSettingTitle}>Activer les rappels</Text>
+                <Text style={styles.drawerSettingDescription}>Notification locale, même lorsque l’application est fermée.</Text>
+              </View>
+              <Switch value={reminderEnabled} onValueChange={setReminderEnabled} trackColor={{false:'#DCC8D1',true:'#D88EAC'}} thumbColor="#FFFFFF" />
+            </View>
+            <Text style={styles.reminderLabel}>HEURE DU RAPPEL</Text>
+            <TextInput value={reminderTime} onChangeText={setReminderTime} placeholder="20:00" keyboardType="numbers-and-punctuation" maxLength={5} style={styles.input} />
+            <Text style={styles.reminderLabel}>FRÉQUENCE</Text>
+            <View style={styles.reminderChoiceRow}>
+              <Pressable style={[styles.reminderChoice, reminderFrequency === 'daily' && styles.reminderChoiceActive]} onPress={() => setReminderFrequency('daily')}><Text style={styles.reminderChoiceText}>Chaque jour</Text></Pressable>
+              <Pressable style={[styles.reminderChoice, reminderFrequency === 'weekly' && styles.reminderChoiceActive]} onPress={() => setReminderFrequency('weekly')}><Text style={styles.reminderChoiceText}>Chaque semaine</Text></Pressable>
+            </View>
+            {reminderFrequency === 'weekly' && <>
+              <Text style={styles.reminderLabel}>JOUR DE LA SEMAINE</Text>
+              <View style={styles.reminderChoiceRow}>
+                {[{n:'Dim',v:1},{n:'Lun',v:2},{n:'Mar',v:3},{n:'Mer',v:4},{n:'Jeu',v:5},{n:'Ven',v:6},{n:'Sam',v:7}].map(day => <Pressable key={day.v} style={[styles.reminderDay, reminderWeekday === day.v && styles.reminderChoiceActive]} onPress={() => setReminderWeekday(day.v)}><Text style={styles.reminderChoiceText}>{day.n}</Text></Pressable>)}
+              </View>
+            </>}
+            <Pressable style={styles.primaryButton} onPress={saveWritingReminder}><Text style={styles.primaryText}>Enregistrer le rappel</Text></Pressable>
+          </View>
         </View>
       </Modal>
       <Modal visible={!!selectedStory} animationType="slide" transparent onRequestClose={() => setSelectedStory(null)}>
@@ -1109,5 +1230,5 @@ const styles = StyleSheet.create({
   chatScreen:{flex:1,backgroundColor:PALE},chatHeader:{flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:14,paddingTop:48,paddingBottom:10,borderBottomWidth:1,borderColor:'#F1DFE7',backgroundColor:'#FFFFFF'},chatTitle:{fontSize:22,fontWeight:'900',letterSpacing:1,color:DEEP},chatSubtitle:{fontSize:12,color:'#987080',marginTop:4},chatList:{flex:1},chatMessageRow:{flexDirection:'row',alignItems:'flex-end',gap:7},chatMessageRowUser:{justifyContent:'flex-end'},haniAvatar:{width:38,height:38,borderRadius:19,marginBottom:12,borderWidth:2,borderColor:'#E8B5C9'},speakButton:{alignSelf:'flex-start',marginTop:9,paddingVertical:7,paddingHorizontal:10,borderRadius:12,backgroundColor:'#FBEAF1'},speakButtonText:{fontSize:11,fontWeight:'800',color:DEEP},chatContent:{padding:16,paddingBottom:22},chatBubble:{maxWidth:'88%',padding:13,borderRadius:17,marginBottom:10},assistantBubble:{alignSelf:'flex-start',backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#F2DFE7',borderBottomLeftRadius:5},userBubble:{alignSelf:'flex-end',backgroundColor:DEEP,borderBottomRightRadius:5},chatBubbleText:{fontSize:14,lineHeight:21,color:'#634B57',flexShrink:1},userBubbleText:{color:'#FFFFFF'},chatError:{color:'#B42345',fontSize:11,lineHeight:16,paddingHorizontal:15,paddingBottom:7},chatComposer:{flexDirection:'row',alignItems:'flex-end',gap:8,paddingTop:12,paddingHorizontal:12,paddingBottom:Platform.OS === 'android' ? 30 : 12,backgroundColor:'#FFFFFF',borderTopWidth:1,borderColor:'#F1DFE7'},chatInput:{flex:1,maxHeight:110,minHeight:45,backgroundColor:'#FFF7FA',borderWidth:1,borderColor:'#EED5E0',borderRadius:16,paddingHorizontal:13,paddingVertical:11,color:'#593A49',fontSize:14},voiceButton:{width:46,height:46,borderRadius:15,backgroundColor:'#F7DCE7',borderWidth:1,borderColor:'#E8C2D2',alignItems:'center',justifyContent:'center'},voiceButtonActive:{backgroundColor:'#F4B7C9',borderColor:'#C85C7D'},voiceButtonText:{fontSize:20,color:DEEP,fontWeight:'900'},chatSend:{width:46,height:46,borderRadius:15,backgroundColor:DEEP,alignItems:'center',justifyContent:'center'},chatSendText:{fontSize:22,color:'#FFFFFF',fontWeight:'900'},
   drawerBackdrop:{flex:1,flexDirection:'row',backgroundColor:'transparent'},drawerScrimLayer:{...StyleSheet.absoluteFillObject,backgroundColor:'rgba(50,20,35,0.48)'},drawerScrim:{...StyleSheet.absoluteFillObject},drawerPanel:{width:'82%',maxWidth:320,height:'100%',backgroundColor:PALE,paddingTop:38,paddingHorizontal:18,paddingBottom:18,borderTopRightRadius:24,borderBottomRightRadius:24,elevation:18,shadowColor:'#51243A',shadowOffset:{width:8,height:0},shadowOpacity:0.22,shadowRadius:18},drawerHeader:{backgroundColor:PINK,borderRadius:20,padding:18,marginBottom:18},drawerFlower:{fontSize:32,color:'#D88EAC'},drawerBrand:{fontSize:19,fontWeight:'900',letterSpacing:1,color:DEEP,marginTop:6},drawerSubtitle:{fontSize:12,color:'#987080',marginTop:4},drawerItems:{paddingBottom:16},drawerAvatar:{width:30,height:30,borderRadius:15,marginRight:4,borderWidth:1.5,borderColor:'#E8B5C9'},drawerSectionTitle:{fontSize:10,fontWeight:'900',letterSpacing:1.2,color:'#B36F8C',marginTop:15,marginBottom:9,paddingHorizontal:4},drawerAction:{minHeight:48,flexDirection:'row',alignItems:'center',gap:11,paddingHorizontal:13,borderRadius:14,marginBottom:8,backgroundColor:'#FBEAF1',borderWidth:1,borderColor:'#EED5E0'},drawerActionIcon:{fontSize:22,color:DEEP,width:24,textAlign:'center'},drawerActionText:{fontSize:13,fontWeight:'800',color:DEEP,flex:1},drawerActionCount:{fontSize:11,fontWeight:'800',color:'#B36F8C'},chatSessionRow:{flexDirection:'row',alignItems:'center',gap:12,backgroundColor:'#FFFFFF',padding:15,borderRadius:15,marginBottom:9,borderWidth:1,borderColor:'#F2DFE7'},chatSessionTitle:{fontSize:13,fontWeight:'800',color:DEEP},chatSessionDate:{fontSize:10,color:'#A98796',marginTop:5},drawerSettingRow:{flexDirection:'row',alignItems:'center',gap:10,backgroundColor:'#FFFFFF',padding:12,borderRadius:15,marginBottom:9,borderWidth:1,borderColor:'#F2DFE7'},drawerSettingText:{flex:1,minWidth:0},drawerSettingTitle:{fontSize:12,fontWeight:'800',color:DEEP},drawerSettingDescription:{fontSize:10,lineHeight:15,color:'#987080',marginTop:4},drawerItem:{minHeight:52,flexDirection:'row',alignItems:'center',paddingHorizontal:13,borderRadius:14,marginBottom:7,backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#F2DFE7'},drawerItemActive:{backgroundColor:PINK,borderColor:'#D88EAC'},drawerIcon:{fontSize:20,width:34},drawerLabel:{fontSize:14,fontWeight:'700',color:'#806675',flex:1},drawerLabelActive:{color:DEEP},drawerArrow:{fontSize:23,color:'#C17F9D'},drawerFooter:{fontSize:10,color:'#A98796',textAlign:'center',paddingTop:10},
   memoryButton:{paddingHorizontal:12,paddingVertical:10,borderRadius:13,backgroundColor:'#F7DCE7',flexShrink:0},memoryButtonText:{fontSize:12,fontWeight:'800',color:DEEP},memorySheet:{backgroundColor:PALE,borderTopLeftRadius:26,borderTopRightRadius:26,paddingHorizontal:20,paddingTop:14,maxHeight:'90%',width:'100%'},memorySheetContent:{paddingBottom:30},memoryInput:{minHeight:130,maxHeight:220,textAlignVertical:'top'},memoryCounter:{fontSize:10,color:'#A98796',textAlign:'right',marginTop:-5,marginBottom:12},memoryToggleRow:{flexDirection:'row',alignItems:'center',gap:12,backgroundColor:'#FFFFFF',padding:14,borderRadius:16,marginVertical:12,borderWidth:1,borderColor:'#F2DFE7'},memoryToggleTitle:{fontSize:13,fontWeight:'800',color:DEEP},memoryClearButton:{padding:13,alignItems:'center',marginTop:5},memoryClearText:{fontSize:12,color:'#B36F8C',fontWeight:'700'},
-  modalBackdrop:{flex:1,backgroundColor:'rgba(50,20,35,0.35)',justifyContent:'flex-end'},modalSheet:{backgroundColor:PALE,borderTopLeftRadius:28,borderTopRightRadius:28,padding:23,maxHeight:'88%',minHeight:'65%'},close:{alignSelf:'flex-end',padding:8},closeText:{color:DEEP,fontWeight:'700'},storyTitle:{fontSize:27,fontWeight:'900',color:'#63364A',marginTop:12,marginBottom:17},storyText:{fontSize:16,lineHeight:29,color:'#634B57'},endNote:{fontSize:14,fontWeight:'700',color:DEEP,marginTop:24,marginBottom:30}
+  reminderSheet:{backgroundColor:PALE,borderTopLeftRadius:26,borderTopRightRadius:26,paddingHorizontal:20,paddingTop:14,paddingBottom:30,maxHeight:'92%',width:'100%'},reminderTitle:{fontSize:23,fontWeight:'900',color:'#63364A',marginTop:8},reminderToggleRow:{flexDirection:'row',alignItems:'center',gap:10,backgroundColor:'#FFFFFF',padding:14,borderRadius:16,marginVertical:16,borderWidth:1,borderColor:'#F2DFE7'},reminderLabel:{fontSize:10,fontWeight:'900',letterSpacing:1.2,color:'#B36F8C',marginTop:8,marginBottom:8},reminderChoiceRow:{flexDirection:'row',flexWrap:'wrap',gap:8,marginBottom:12},reminderChoice:{flexGrow:1,minWidth:100,paddingVertical:12,paddingHorizontal:10,borderRadius:12,backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#F2DFE7',alignItems:'center'},reminderDay:{flexGrow:1,minWidth:38,paddingVertical:11,paddingHorizontal:5,borderRadius:11,backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#F2DFE7',alignItems:'center'},reminderChoiceActive:{backgroundColor:PINK,borderColor:'#D88EAC'},reminderChoiceText:{fontSize:12,fontWeight:'800',color:DEEP},modalBackdrop:{flex:1,backgroundColor:'rgba(50,20,35,0.35)',justifyContent:'flex-end'},modalSheet:{backgroundColor:PALE,borderTopLeftRadius:28,borderTopRightRadius:28,padding:23,maxHeight:'88%',minHeight:'65%'},close:{alignSelf:'flex-end',padding:8},closeText:{color:DEEP,fontWeight:'700'},storyTitle:{fontSize:27,fontWeight:'900',color:'#63364A',marginTop:12,marginBottom:17},storyText:{fontSize:16,lineHeight:29,color:'#634B57'},endNote:{fontSize:14,fontWeight:'700',color:DEEP,marginTop:24,marginBottom:30}
 });
