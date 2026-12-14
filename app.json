@@ -10,7 +10,8 @@
       "versionCode": 1,
       "permissions": [
         "USE_BIOMETRIC",
-        "USE_FINGERPRINT"
+        "USE_FINGERPRINT",
+        "RECORD_AUDIO"
       ],
       "googleServicesFile": "./google-services.json",
       "softwareKeyboardLayoutMode": "resize"
@@ -26,6 +27,20 @@
         {
           "microphonePermission": "HANI’S DIARY utilise le microphone pour transcrire tes commandes vocales.",
           "speechRecognitionPermission": "HANI’S DIARY utilise la reconnaissance vocale pour comprendre tes messages."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "HANI’S DIARY utilise tes photos pour les ajouter à tes souvenirs.",
+          "cameraPermission": "HANI’S DIARY utilise la caméra uniquement lorsque tu choisis de prendre une photo.",
+          "microphonePermission": "HANI’S DIARY utilise le microphone pour enregistrer tes notes vocales."
+        }
+      ],
+      [
+        "expo-av",
+        {
+          "microphonePermission": "HANI’S DIARY utilise le microphone pour enregistrer tes notes vocales."
         }
       ]
     ],
