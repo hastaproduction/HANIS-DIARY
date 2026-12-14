@@ -12,7 +12,7 @@ const PALE = '#FFF7FA';
 
 // HANI AI n'enregistre automatiquement que les souvenirs demandés explicitement.
 const extractExplicitMemory = (message) => {
-  const match = String(message || '').trim().match(/^(?:hani(?:\\s+ai)?[,:;\\s-]*)?(?:souviens[- ]toi(?:\\s+(?:que|de))?|mémorise(?:\\s+(?:que|de))?|memorise(?:\\s+(?:que|de))?|retiens(?:\\s+(?:que|de))?|n['’]oublie pas(?:\\s+(?:que|de))?|garde en mémoire(?:\\s+(?:que|de))?|garde en memoire(?:\\s+(?:que|de))?)\\s*[:,-]?\\s*(.+)$/i);
+  const match = String(message || '').trim().match(/^(?:hani(?:\s+ai)?[,:;\s-]*)?(?:souviens[- ]toi(?:\s+(?:que|de))?|mémorise(?:\s+(?:que|de))?|memorise(?:\s+(?:que|de))?|retiens(?:\s+(?:que|de))?|n['’]oublie pas(?:\s+(?:que|de))?|garde en mémoire(?:\s+(?:que|de))?|garde en memoire(?:\s+(?:que|de))?)\s*[:,-]?\s*(.+)$/i);
   if (!match || !match[1] || match[1].length < 3) return null;
   const fact = match[1].trim().replace(/[.!?]+$/, '');
   if (/^(?:mon )?(?:mot de passe|code pin|code secret|numéro de carte|numero de carte)/i.test(fact)) return null;
@@ -153,9 +153,9 @@ export default function App() {
     let effectiveMemory = haniMemory;
     const requestedMemory = extractExplicitMemory(message);
     if (requestedMemory) {
-      const alreadyKnown = haniMemory.split('\\n').some(line => line.trim().replace(/^[-•]\\s*/, '').toLocaleLowerCase() === requestedMemory.toLocaleLowerCase());
+      const alreadyKnown = haniMemory.split('\n').some(line => line.trim().replace(/^[-•]\s*/, '').toLocaleLowerCase() === requestedMemory.toLocaleLowerCase());
       if (!alreadyKnown) {
-        effectiveMemory = [haniMemory.trim(), '• ' + requestedMemory].filter(Boolean).join('\\n').slice(-5000);
+        effectiveMemory = [haniMemory.trim(), '• ' + requestedMemory].filter(Boolean).join('\n').slice(-5000);
         setHaniMemory(effectiveMemory);
         AsyncStorage.setItem('hani_ai_personal_memory', effectiveMemory).catch(() => {});
       }
@@ -187,8 +187,8 @@ export default function App() {
         }
       }
       const chat = model.startChat({ history });
-      const memoryContext = haniMemory.trim()
-        ? 'INFORMATIONS PERSONNELLES QUE L’UTILISATRICE A CHOISI DE TE FAIRE RETENIR (à utiliser avec discernement, sans les répéter inutilement) :\n' + haniMemory.trim() + '\n\n'
+      const memoryContext = effectiveMemory.trim()
+        ? 'MÉMOIRE PERSONNELLE LOCALE — informations que l’utilisatrice a choisi de faire retenir. Utilise-les seulement lorsqu’elles sont pertinentes, ne les récite pas inutilement et ne prétends pas connaître ce qui n’y figure pas :\n' + effectiveMemory.trim() + '\n\n'
         : '';
       const diaryContext = useDiaryContext
         ? 'EXTRAITS DU JOURNAL QUE L’UTILISATRICE A AUTORISÉ À UTILISER POUR CET ÉCHANGE :\n' + entries.slice(0, 5).map(item => (item.date || '') + ' — ' + (item.title || 'Souvenir') + ' : ' + (item.text || '').slice(0, 700)).join('\n') + '\n\n'
