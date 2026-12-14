@@ -28,6 +28,7 @@
           "speechRecognitionPermission": "HANI’S DIARY utilise la reconnaissance vocale pour comprendre tes messages."
         }
       ]
-    ]
+    ],
+    "icon": "./assets/icon.png"
   }
 }
