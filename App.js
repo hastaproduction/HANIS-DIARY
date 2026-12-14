@@ -194,7 +194,7 @@ export default function App() {
           AsyncStorage.getItem('hanis_diary_reminder_weekday')
         ]);
         setReminderEnabled(enabled === 'true');
-        if (time && /^([01]\\d|2[0-3]):[0-5]\\d$/.test(time)) setReminderTime(time);
+        if (time && /^([01]\d|2[0-3]):[0-5]\d$/.test(time)) setReminderTime(time);
         if (frequency === 'weekly' || frequency === 'daily') setReminderFrequency(frequency);
         if (weekday && /^[1-7]$/.test(weekday)) setReminderWeekday(Number(weekday));
       } catch (error) {
@@ -222,7 +222,7 @@ export default function App() {
     };
     const subscription = BackHandler.addEventListener('hardwareBackPress', onHardwareBack);
     return () => subscription.remove();
-  }, [authMode, memoryModalVisible, selectedStory, drawerVisible, tab, tabHistory]);
+  }, [authMode, memoryModalVisible, reminderModalVisible, selectedStory, drawerVisible, tab, tabHistory]);
   useEffect(() => {
     const restoreHaniMemory = async () => {
       try {
@@ -648,7 +648,7 @@ export default function App() {
   const removeJournalAttachment = (id) => setEntryAttachments(previous => previous.filter(item => item.id !== id));
 
   const saveWritingReminder = async () => {
-    if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(reminderTime)) {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(reminderTime)) {
       Alert.alert('Heure invalide', 'Entre une heure au format 20:00.');
       return;
     }
