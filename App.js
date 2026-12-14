@@ -76,12 +76,20 @@ export default function App() {
   const [useDiaryContext, setUseDiaryContext] = useState(false);
   const [voiceListening, setVoiceListening] = useState(false);
   const [speakingMessageId, setSpeakingMessageId] = useState(null);
+  const [autoSpeak, setAutoSpeak] = useState(true);
+  const [continuousConversation, setContinuousConversation] = useState(false);
+  const [voiceFinalTranscript, setVoiceFinalTranscript] = useState('');
+  const continuousConversationRef = useRef(false);
+  useEffect(() => { continuousConversationRef.current = continuousConversation; }, [continuousConversation]);
 
   useSpeechRecognitionEvent('start', () => setVoiceListening(true));
   useSpeechRecognitionEvent('end', () => setVoiceListening(false));
   useSpeechRecognitionEvent('result', (event) => {
     const transcript = event.results?.[0]?.transcript;
-    if (transcript) setChatDraft(transcript);
+    if (transcript) {
+      setChatDraft(transcript);
+      if (event.isFinal) setVoiceFinalTranscript(transcript);
+    }
   });
   useSpeechRecognitionEvent('error', (event) => {
     setVoiceListening(false);
@@ -134,10 +142,12 @@ export default function App() {
   useEffect(() => {
     const restoreHaniMemory = async () => {
       try {
-        const [savedChat, savedMemory, savedDiaryContext] = await Promise.all([
+        const [savedChat, savedMemory, savedDiaryContext, savedAutoSpeak, savedContinuousConversation] = await Promise.all([
           AsyncStorage.getItem('hani_ai_chat_history'),
           AsyncStorage.getItem('hani_ai_personal_memory'),
-          AsyncStorage.getItem('hani_ai_use_diary_context')
+          AsyncStorage.getItem('hani_ai_use_diary_context'),
+          AsyncStorage.getItem('hani_ai_auto_speak'),
+          AsyncStorage.getItem('hani_ai_continuous_conversation')
         ]);
         if (savedChat) {
           const parsed = JSON.parse(savedChat);
@@ -145,6 +155,8 @@ export default function App() {
         }
         if (savedMemory) setHaniMemory(savedMemory);
         setUseDiaryContext(savedDiaryContext === 'true');
+        setAutoSpeak(savedAutoSpeak !== 'false');
+        setContinuousConversation(savedContinuousConversation === 'true');
       } catch (error) {
         setChatError('La mémoire locale n’a pas pu être restaurée.');
       } finally {
