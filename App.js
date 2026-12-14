@@ -603,6 +603,7 @@ export default function App() {
       <Modal visible={drawerVisible} animationType="none" transparent onRequestClose={() => setDrawerVisible(false)}>
         <View style={styles.drawerBackdrop}>
           <Animated.View pointerEvents="none" style={[styles.drawerScrimLayer, { opacity: drawerBackdropOpacity }]} />
+          <Pressable style={styles.drawerScrim} onPress={() => setDrawerVisible(false)} />
           <Animated.View style={[styles.drawerPanel, { transform: [{ translateX: drawerTranslateX }] }]}>
             <View style={styles.drawerHeader}>
               <Text style={styles.drawerFlower}>✿</Text>
@@ -620,7 +621,6 @@ export default function App() {
             </ScrollView>
             <Text style={styles.drawerFooter}>Un espace rien qu'à toi · Version 1.0</Text>
           </Animated.View>
-          <Pressable style={styles.drawerScrim} onPress={() => setDrawerVisible(false)} />
         </View>
       </Modal>
       <Modal visible={!!selectedStory} animationType="slide" transparent onRequestClose={() => setSelectedStory(null)}>
