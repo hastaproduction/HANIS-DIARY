@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { SafeAreaView, View, Text, TextInput, Pressable, ScrollView, StyleSheet, StatusBar, Modal, Alert, KeyboardAvoidingView, Platform, Switch, BackHandler } from 'react-native';
+import { SafeAreaView, View, Text, TextInput, Pressable, ScrollView, StyleSheet, StatusBar, Modal, Alert, KeyboardAvoidingView, Platform, Switch, BackHandler, Animated } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import * as LocalAuthentication from 'expo-local-authentication';
@@ -14,6 +14,18 @@ export default function App() {
   const [tab, setTab] = useState('Accueil');
   const [tabHistory, setTabHistory] = useState([]);
   const [drawerVisible, setDrawerVisible] = useState(false);
+  const drawerTranslateX = useRef(new Animated.Value(-340)).current;
+  const drawerBackdropOpacity = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!drawerVisible) return;
+    drawerTranslateX.setValue(-340);
+    drawerBackdropOpacity.setValue(0);
+    Animated.parallel([
+      Animated.spring(drawerTranslateX, { toValue: 0, useNativeDriver: true, damping: 22, stiffness: 180, mass: 0.8 }),
+      Animated.timing(drawerBackdropOpacity, { toValue: 1, duration: 260, useNativeDriver: true })
+    ]).start();
+  }, [drawerVisible, drawerTranslateX, drawerBackdropOpacity]);
 
   const navigateTo = (nextTab) => {
     setDrawerVisible(false);
@@ -482,7 +494,7 @@ export default function App() {
   const renderHaniAI = () => (
     <KeyboardAvoidingView
       style={styles.chatScreen}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       keyboardVerticalOffset={0}
     >
       <View style={{ flex: 1 }}>
@@ -588,10 +600,10 @@ export default function App() {
       <StatusBar barStyle="dark-content" backgroundColor={PALE} />
       <View style={styles.main}>{screens[tab]()}</View>
       {tab !== 'HANI AI' && <View style={styles.nav}>{[{n:'Accueil',i:'⌂'},{n:'Journal',i:'▤'},{n:'HANI AI',i:'✿'},{n:'Humeur',i:'♡'},{n:'Mes rêves',i:'✧'}].map(x => <Pressable key={x.n} onPress={() => navigateTo(x.n)} style={styles.navItem}><Text style={[styles.navIcon, tab===x.n && styles.navActive]}>{x.i}</Text><Text style={[styles.navLabel, tab===x.n && styles.navActive]}>{x.n}</Text></Pressable>)}</View>}
-      <Modal visible={drawerVisible} animationType="fade" transparent onRequestClose={() => setDrawerVisible(false)}>
+      <Modal visible={drawerVisible} animationType="none" transparent onRequestClose={() => setDrawerVisible(false)}>
         <View style={styles.drawerBackdrop}>
-          <Pressable style={styles.drawerScrim} onPress={() => setDrawerVisible(false)} />
-          <View style={styles.drawerPanel}>
+          <Animated.View pointerEvents="none" style={[styles.drawerScrimLayer, { opacity: drawerBackdropOpacity }]} />
+          <Animated.View style={[styles.drawerPanel, { transform: [{ translateX: drawerTranslateX }] }]}>
             <View style={styles.drawerHeader}>
               <Text style={styles.drawerFlower}>✿</Text>
               <Text style={styles.drawerBrand}>HANI'S DIARY</Text>
@@ -607,7 +619,8 @@ export default function App() {
               ))}
             </ScrollView>
             <Text style={styles.drawerFooter}>Un espace rien qu'à toi · Version 1.0</Text>
-          </View>
+          </Animated.View>
+          <Pressable style={styles.drawerScrim} onPress={() => setDrawerVisible(false)} />
         </View>
       </Modal>
       <Modal visible={!!selectedStory} animationType="slide" transparent onRequestClose={() => setSelectedStory(null)}>
@@ -621,7 +634,7 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  safe:{flex:1,backgroundColor:PALE}, main:{flex:1}, content:{paddingHorizontal:16,paddingTop:22,paddingBottom:34,flexGrow:1},
+  safe:{flex:1,backgroundColor:PALE}, main:{flex:1}, content:{paddingHorizontal:16,paddingTop:38,paddingBottom:34,flexGrow:1},
   authScreen:{flex:1,justifyContent:'center',padding:28,backgroundColor:PALE},
   disabledButton:{opacity:0.6},
   authFlower:{fontSize:58,color:'#D88EAC',textAlign:'center',marginBottom:14},
@@ -639,8 +652,8 @@ const styles = StyleSheet.create({
   moodToday:{flexDirection:'row',alignItems:'center',gap:14,backgroundColor:'#F7DCE7',padding:17,borderRadius:17},moodTodayEmoji:{fontSize:34},moodTodayText:{fontSize:16,fontWeight:'800',color:'#7D4059'},moodHistoryCard:{flexDirection:'row',alignItems:'center',gap:13,backgroundColor:'#FFFFFF',padding:15,borderRadius:16,marginBottom:9,borderWidth:1,borderColor:'#F2DFE7'},moodHistoryEmoji:{fontSize:27},
   motivationBanner:{backgroundColor:PINK,borderRadius:22,padding:20,marginBottom:18},bannerEmoji:{fontSize:28},bannerTitle:{fontSize:21,fontWeight:'800',color:'#63364A',marginTop:8},count:{fontSize:11,color:'#A27A8B',marginBottom:10,fontWeight:'700'},storyCard:{flexDirection:'row',alignItems:'center',gap:12,backgroundColor:'#FFFFFF',padding:14,borderRadius:17,marginBottom:10,borderWidth:1,borderColor:'#F2DFE7'},storyNumber:{width:42,height:42,borderRadius:14,backgroundColor:PINK,alignItems:'center',justifyContent:'center'},storyNumberText:{fontSize:14,fontWeight:'900',color:DEEP},category:{fontSize:9,fontWeight:'900',letterSpacing:1.2,color:'#B36F8C'},moodGrid:{flexDirection:'row',flexWrap:'wrap',gap:10},moodOption:{width:'31%',backgroundColor:'#FFFFFF',borderRadius:16,padding:13,alignItems:'center',borderWidth:1,borderColor:'#F2DFE7'},moodSelected:{backgroundColor:PINK,borderColor:'#D88EAC'},moodEmoji:{fontSize:27},nav:{flexDirection:'row',justifyContent:'space-around',backgroundColor:'#FFFFFF',paddingTop:10,paddingBottom:9,borderTopWidth:1,borderColor:'#F1DFE7'},navItem:{alignItems:'center',minWidth:55},navIcon:{fontSize:20,color:'#B99AA8'},navLabel:{fontSize:9,color:'#A78A98',marginTop:3},navActive:{color:DEEP,fontWeight:'900'},
   goalSummary:{backgroundColor:'#F7DCE7',padding:13,borderRadius:14,marginTop:14},goalSummaryText:{color:'#7D4059',fontWeight:'800',fontSize:12,textAlign:'center'},goalCard:{backgroundColor:'#FFFFFF',padding:15,borderRadius:17,marginBottom:10,borderWidth:1,borderColor:'#F2DFE7'},goalMain:{flexDirection:'row',alignItems:'center',gap:12},goalCheck:{fontSize:25,color:'#7D4059',width:30,textAlign:'center'},goalText:{fontSize:14,lineHeight:21,color:'#63364A',fontWeight:'700',flex:1},goalDone:{textDecorationLine:'line-through',color:'#A98796'},deleteButton:{alignSelf:'flex-end',paddingVertical:8,paddingHorizontal:10,marginTop:5},deleteText:{fontSize:11,color:'#B36F8C',fontWeight:'700'},
-  chatScreen:{flex:1,backgroundColor:PALE},chatHeader:{flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:14,paddingTop:6,paddingBottom:10,borderBottomWidth:1,borderColor:'#F1DFE7',backgroundColor:'#FFFFFF'},chatTitle:{fontSize:22,fontWeight:'900',letterSpacing:1,color:DEEP},chatSubtitle:{fontSize:12,color:'#987080',marginTop:4},chatList:{flex:1},chatContent:{padding:16,paddingBottom:22},chatBubble:{maxWidth:'88%',padding:13,borderRadius:17,marginBottom:10},assistantBubble:{alignSelf:'flex-start',backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#F2DFE7',borderBottomLeftRadius:5},userBubble:{alignSelf:'flex-end',backgroundColor:DEEP,borderBottomRightRadius:5},chatBubbleText:{fontSize:14,lineHeight:21,color:'#634B57',flexShrink:1},userBubbleText:{color:'#FFFFFF'},chatError:{color:'#B42345',fontSize:11,lineHeight:16,paddingHorizontal:15,paddingBottom:7},chatComposer:{flexDirection:'row',alignItems:'flex-end',gap:8,padding:12,backgroundColor:'#FFFFFF',borderTopWidth:1,borderColor:'#F1DFE7'},chatInput:{flex:1,maxHeight:110,minHeight:45,backgroundColor:'#FFF7FA',borderWidth:1,borderColor:'#EED5E0',borderRadius:16,paddingHorizontal:13,paddingVertical:11,color:'#593A49',fontSize:14},chatSend:{width:46,height:46,borderRadius:15,backgroundColor:DEEP,alignItems:'center',justifyContent:'center'},chatSendText:{fontSize:22,color:'#FFFFFF',fontWeight:'900'},
-  drawerBackdrop:{flex:1,flexDirection:'row',backgroundColor:'rgba(50,20,35,0.35)'},drawerScrim:{flex:1},drawerPanel:{width:'82%',maxWidth:320,height:'100%',backgroundColor:PALE,paddingTop:38,paddingHorizontal:18,paddingBottom:18,borderTopRightRadius:24,borderBottomRightRadius:24},drawerHeader:{backgroundColor:PINK,borderRadius:20,padding:18,marginBottom:18},drawerFlower:{fontSize:32,color:'#D88EAC'},drawerBrand:{fontSize:19,fontWeight:'900',letterSpacing:1,color:DEEP,marginTop:6},drawerSubtitle:{fontSize:12,color:'#987080',marginTop:4},drawerItems:{paddingBottom:16},drawerItem:{minHeight:52,flexDirection:'row',alignItems:'center',paddingHorizontal:13,borderRadius:14,marginBottom:7,backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#F2DFE7'},drawerItemActive:{backgroundColor:PINK,borderColor:'#D88EAC'},drawerIcon:{fontSize:20,width:34},drawerLabel:{fontSize:14,fontWeight:'700',color:'#806675',flex:1},drawerLabelActive:{color:DEEP},drawerArrow:{fontSize:23,color:'#C17F9D'},drawerFooter:{fontSize:10,color:'#A98796',textAlign:'center',paddingTop:10},
+  chatScreen:{flex:1,backgroundColor:PALE},chatHeader:{flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:14,paddingTop:30,paddingBottom:10,borderBottomWidth:1,borderColor:'#F1DFE7',backgroundColor:'#FFFFFF'},chatTitle:{fontSize:22,fontWeight:'900',letterSpacing:1,color:DEEP},chatSubtitle:{fontSize:12,color:'#987080',marginTop:4},chatList:{flex:1},chatContent:{padding:16,paddingBottom:22},chatBubble:{maxWidth:'88%',padding:13,borderRadius:17,marginBottom:10},assistantBubble:{alignSelf:'flex-start',backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#F2DFE7',borderBottomLeftRadius:5},userBubble:{alignSelf:'flex-end',backgroundColor:DEEP,borderBottomRightRadius:5},chatBubbleText:{fontSize:14,lineHeight:21,color:'#634B57',flexShrink:1},userBubbleText:{color:'#FFFFFF'},chatError:{color:'#B42345',fontSize:11,lineHeight:16,paddingHorizontal:15,paddingBottom:7},chatComposer:{flexDirection:'row',alignItems:'flex-end',gap:8,padding:12,backgroundColor:'#FFFFFF',borderTopWidth:1,borderColor:'#F1DFE7'},chatInput:{flex:1,maxHeight:110,minHeight:45,backgroundColor:'#FFF7FA',borderWidth:1,borderColor:'#EED5E0',borderRadius:16,paddingHorizontal:13,paddingVertical:11,color:'#593A49',fontSize:14},chatSend:{width:46,height:46,borderRadius:15,backgroundColor:DEEP,alignItems:'center',justifyContent:'center'},chatSendText:{fontSize:22,color:'#FFFFFF',fontWeight:'900'},
+  drawerBackdrop:{flex:1,flexDirection:'row',backgroundColor:'transparent'},drawerScrimLayer:{...StyleSheet.absoluteFillObject,backgroundColor:'rgba(50,20,35,0.48)'},drawerScrim:{...StyleSheet.absoluteFillObject},drawerPanel:{width:'82%',maxWidth:320,height:'100%',backgroundColor:PALE,paddingTop:38,paddingHorizontal:18,paddingBottom:18,borderTopRightRadius:24,borderBottomRightRadius:24,elevation:18,shadowColor:'#51243A',shadowOffset:{width:8,height:0},shadowOpacity:0.22,shadowRadius:18},drawerHeader:{backgroundColor:PINK,borderRadius:20,padding:18,marginBottom:18},drawerFlower:{fontSize:32,color:'#D88EAC'},drawerBrand:{fontSize:19,fontWeight:'900',letterSpacing:1,color:DEEP,marginTop:6},drawerSubtitle:{fontSize:12,color:'#987080',marginTop:4},drawerItems:{paddingBottom:16},drawerItem:{minHeight:52,flexDirection:'row',alignItems:'center',paddingHorizontal:13,borderRadius:14,marginBottom:7,backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#F2DFE7'},drawerItemActive:{backgroundColor:PINK,borderColor:'#D88EAC'},drawerIcon:{fontSize:20,width:34},drawerLabel:{fontSize:14,fontWeight:'700',color:'#806675',flex:1},drawerLabelActive:{color:DEEP},drawerArrow:{fontSize:23,color:'#C17F9D'},drawerFooter:{fontSize:10,color:'#A98796',textAlign:'center',paddingTop:10},
   memoryButton:{paddingHorizontal:12,paddingVertical:10,borderRadius:13,backgroundColor:'#F7DCE7',flexShrink:0},memoryButtonText:{fontSize:12,fontWeight:'800',color:DEEP},memorySheet:{backgroundColor:PALE,borderTopLeftRadius:26,borderTopRightRadius:26,paddingHorizontal:20,paddingTop:14,maxHeight:'90%',width:'100%'},memorySheetContent:{paddingBottom:30},memoryInput:{minHeight:130,maxHeight:220,textAlignVertical:'top'},memoryCounter:{fontSize:10,color:'#A98796',textAlign:'right',marginTop:-5,marginBottom:12},memoryToggleRow:{flexDirection:'row',alignItems:'center',gap:12,backgroundColor:'#FFFFFF',padding:14,borderRadius:16,marginVertical:12,borderWidth:1,borderColor:'#F2DFE7'},memoryToggleTitle:{fontSize:13,fontWeight:'800',color:DEEP},memoryClearButton:{padding:13,alignItems:'center',marginTop:5},memoryClearText:{fontSize:12,color:'#B36F8C',fontWeight:'700'},
   modalBackdrop:{flex:1,backgroundColor:'rgba(50,20,35,0.35)',justifyContent:'flex-end'},modalSheet:{backgroundColor:PALE,borderTopLeftRadius:28,borderTopRightRadius:28,padding:23,maxHeight:'88%',minHeight:'65%'},close:{alignSelf:'flex-end',padding:8},closeText:{color:DEEP,fontWeight:'700'},storyTitle:{fontSize:27,fontWeight:'900',color:'#63364A',marginTop:12,marginBottom:17},storyText:{fontSize:16,lineHeight:29,color:'#634B57'},endNote:{fontSize:14,fontWeight:'700',color:DEEP,marginTop:24,marginBottom:30}
 });
