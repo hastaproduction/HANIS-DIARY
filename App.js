@@ -583,7 +583,7 @@ export default function App() {
         <Text style={styles.eyebrow}>BIENVENUE DANS TON ESPACE</Text>
         <Text style={styles.welcomeTitle}>Chaque jour mérite{ '\n' }une belle page.</Text>
         <Text style={styles.body}>Prends un instant pour toi. Écris, garde tes souvenirs et rappelle-toi tout le chemin que tu as parcouru.</Text>
-        <Pressable style={styles.primaryButton} onPress={() => navigateTo('Journal')}><Text style={styles.primaryText}>Écrire dans mon journal</Text><Text style={styles.primaryText}> →</Text></Pressable>
+        <Pressable style={styles.primaryButton} onPress={() => navigateTo('Journal')}><Text style={styles.primaryText}>Écrire dans mon journal  →</Text></Pressable>
       </View>
       <View style={styles.statRow}>
         <View style={styles.stat}><Text style={styles.statNumber}>{entries.length}</Text><Text style={styles.statLabel}>Souvenirs</Text></View>
