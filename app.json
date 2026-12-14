@@ -20,7 +20,14 @@
       "expo-local-authentication",
       "expo-secure-store",
       "@react-native-firebase/app",
-      "@react-native-firebase/app-check"
+      "@react-native-firebase/app-check",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "HANI’S DIARY utilise le microphone pour transcrire tes commandes vocales.",
+          "speechRecognitionPermission": "HANI’S DIARY utilise la reconnaissance vocale pour comprendre tes messages."
+        }
+      ]
     ]
   }
 }
