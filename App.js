@@ -10,6 +10,15 @@ const PINK = '#F7DCE7';
 const DEEP = '#7D4059';
 const PALE = '#FFF7FA';
 
+// HANI AI n'enregistre automatiquement que les souvenirs demandés explicitement.
+const extractExplicitMemory = (message) => {
+  const match = String(message || '').trim().match(/^(?:hani(?:\\s+ai)?[,:;\\s-]*)?(?:souviens[- ]toi(?:\\s+(?:que|de))?|mémorise(?:\\s+(?:que|de))?|memorise(?:\\s+(?:que|de))?|retiens(?:\\s+(?:que|de))?|n['’]oublie pas(?:\\s+(?:que|de))?|garde en mémoire(?:\\s+(?:que|de))?|garde en memoire(?:\\s+(?:que|de))?)\\s*[:,-]?\\s*(.+)$/i);
+  if (!match || !match[1] || match[1].length < 3) return null;
+  const fact = match[1].trim().replace(/[.!?]+$/, '');
+  if (/^(?:mon )?(?:mot de passe|code pin|code secret|numéro de carte|numero de carte)/i.test(fact)) return null;
+  return fact.slice(0, 600);
+};
+
 export default function App() {
   const [tab, setTab] = useState('Accueil');
   const [tabHistory, setTabHistory] = useState([]);
@@ -141,6 +150,16 @@ export default function App() {
     const message = chatDraft.trim();
     if (!message || chatBusy || !chatHistoryReady) return;
     const userMessage = { id: String(Date.now()), role: 'user', text: message };
+    let effectiveMemory = haniMemory;
+    const requestedMemory = extractExplicitMemory(message);
+    if (requestedMemory) {
+      const alreadyKnown = haniMemory.split('\\n').some(line => line.trim().replace(/^[-•]\\s*/, '').toLocaleLowerCase() === requestedMemory.toLocaleLowerCase());
+      if (!alreadyKnown) {
+        effectiveMemory = [haniMemory.trim(), '• ' + requestedMemory].filter(Boolean).join('\\n').slice(-5000);
+        setHaniMemory(effectiveMemory);
+        AsyncStorage.setItem('hani_ai_personal_memory', effectiveMemory).catch(() => {});
+      }
+    }
     const updated = [...chatMessages, userMessage];
     setChatMessages(updated);
     try { await AsyncStorage.setItem('hani_ai_chat_history', JSON.stringify(updated.filter(item => item.id !== 'welcome').slice(-60))); } catch (error) {}
@@ -148,7 +167,7 @@ export default function App() {
     setChatError('');
     setChatBusy(true);
     try {
-      const conversation = updated.filter(item => item.id !== 'welcome').slice(-20);
+      const conversation = updated.filter(item => item.id !== 'welcome').slice(-24);
       const model = await getHaniModel();
       // Gemini requires a clean conversation history. Failed sends can leave
       // user-only messages in local history, so keep only completed user/assistant pairs.
@@ -365,8 +384,10 @@ export default function App() {
   );
 
   const renderHome = () => (
-    <ScrollView stickyHeaderIndices={[0]} contentContainerStyle={styles.content}>
+    <View style={styles.page}>
       <Header subtitle="Ton jardin secret, tes souvenirs, tes rêves." />
+      <ScrollView contentContainerStyle={styles.content}>
+
       <View style={styles.welcome}>
         <Text style={styles.eyebrow}>BIENVENUE DANS TON ESPACE</Text>
         <Text style={styles.welcomeTitle}>Chaque jour mérite{ '\n' }une belle page.</Text>
@@ -386,11 +407,14 @@ export default function App() {
         {['Journal','Humeur','Mes rêves','Lettres'].map((name, i) => <Pressable key={name} style={styles.quick} onPress={() => navigateTo(name)}><Text style={styles.quickIcon}>{['📖','🌈','✨','💌'][i]}</Text><Text style={styles.quickText}>{name}</Text></Pressable>)}
       </View>
     </ScrollView>
+    </View>
   );
 
   const renderJournal = () => (
-    <ScrollView stickyHeaderIndices={[0]} contentContainerStyle={styles.content}>
+    <View style={styles.page}>
       <Header subtitle="Les mots que tu gardes pour toi." />
+      <ScrollView contentContainerStyle={styles.content}>
+
       <Text style={styles.sectionTitle}>{editingEntry ? 'Modifier ma page' : 'Nouvelle page'}</Text>
       <TextInput value={title} onChangeText={setTitle} placeholder="Donne un titre à ta journée..." placeholderTextColor="#A98796" style={styles.input} />
       <TextInput value={draft} onChangeText={setDraft} placeholder="Raconte ta journée, tes pensées, tes petites victoires..." placeholderTextColor="#A98796" multiline textAlignVertical="top" style={[styles.input, styles.textArea]} />
@@ -399,11 +423,14 @@ export default function App() {
       <Text style={styles.sectionTitle}>Mes pages précédentes</Text>
       {entries.length === 0 ? <Text style={styles.empty}>Tes écrits apparaîtront ici. Ta première page t'attend.</Text> : entries.map(item => <View key={item.id} style={styles.entryCard}><Text style={styles.entryDate}>{item.date}</Text><Text style={styles.cardTitle}>{item.title}</Text><Text style={styles.body}>{item.text}</Text><Pressable accessibilityRole="button" onPress={() => editEntry(item)} style={styles.entryEditButton}><Text style={styles.entryEditText}>✎ Modifier cette page</Text></Pressable></View>)}
     </ScrollView>
+    </View>
   );
 
   const renderMotivation = () => (
-    <ScrollView stickyHeaderIndices={[0]} contentContainerStyle={styles.content}>
+    <View style={styles.page}>
       <Header subtitle="Trente petites histoires pour te rappeler ta force." />
+      <ScrollView contentContainerStyle={styles.content}>
+
       <View style={styles.motivationBanner}><Text style={styles.bannerEmoji}>🌸</Text><Text style={styles.bannerTitle}>Un pas après l'autre.</Text><Text style={styles.body}>Choisis une histoire, prends le temps de la lire et garde la pensée qui te parle.</Text></View>
       <TextInput value={search} onChangeText={setSearch} placeholder="Rechercher une histoire ou un thème..." placeholderTextColor="#A98796" style={styles.input} />
       <Text style={styles.count}>{filteredStories.length} histoire(s) à découvrir</Text>
@@ -412,6 +439,7 @@ export default function App() {
         <View style={{flex:1}}><Text style={styles.category}>{item.category.toUpperCase()}</Text><Text style={styles.cardTitle}>{item.title}</Text><Text style={styles.body} numberOfLines={2}>{item.text}</Text></View><Text style={styles.arrow}>›</Text>
       </Pressable>)}
     </ScrollView>
+    </View>
   );
 
   const saveMood = async (item) => {
@@ -429,8 +457,10 @@ export default function App() {
   };
 
   const renderMood = () => (
-    <ScrollView stickyHeaderIndices={[0]} contentContainerStyle={styles.content}>
+    <View style={styles.page}>
       <Header subtitle="Accueille tes émotions avec douceur." />
+      <ScrollView contentContainerStyle={styles.content}>
+
       <View style={styles.welcome}>
         <Text style={styles.welcomeTitle}>Ton humeur compte.</Text>
         <Text style={styles.body}>Choisis ce qui décrit le mieux ton ressenti aujourd’hui. Tu peux modifier ton choix à tout moment.</Text>
@@ -443,11 +473,14 @@ export default function App() {
       <Text style={styles.sectionTitle}>Mon historique émotionnel</Text>
       {moodHistory.length === 0 ? <Text style={styles.empty}>Tes humeurs enregistrées apparaîtront ici, jour après jour.</Text> : moodHistory.map(item => <View key={item.id} style={styles.moodHistoryCard}><Text style={styles.moodHistoryEmoji}>{item.emoji}</Text><View style={{flex:1}}><Text style={styles.cardTitle}>{item.mood}</Text><Text style={styles.entryDate}>{item.date}</Text></View></View>)}
     </ScrollView>
+    </View>
   );
 
   const renderDreams = () => (
-    <ScrollView stickyHeaderIndices={[0]} contentContainerStyle={styles.content}>
+    <View style={styles.page}>
       <Header subtitle="Tes rêves méritent une place dans ta vie." />
+      <ScrollView contentContainerStyle={styles.content}>
+
       <View style={styles.welcome}>
         <Text style={styles.welcomeTitle}>Un rêve devient un projet quand tu fais le premier pas.</Text>
         <Text style={styles.body}>Note ce que tu souhaites accomplir, puis avance à ton rythme. Chaque objectif peut être coché lorsqu’il est réalisé.</Text>
@@ -467,11 +500,14 @@ export default function App() {
         </View>
       ))}
     </ScrollView>
+    </View>
   );
 
   const renderLetters = () => (
-    <ScrollView stickyHeaderIndices={[0]} contentContainerStyle={styles.content}>
+    <View style={styles.page}>
       <Header subtitle="Quelques mots pour la personne que tu deviendras." />
+      <ScrollView contentContainerStyle={styles.content}>
+
       <View style={styles.welcome}>
         <Text style={styles.welcomeTitle}>Une lettre à mon futur moi 💌</Text>
         <Text style={styles.body}>Écris tes espoirs, tes promesses et ce que tu souhaites ne jamais oublier. Tes lettres resteront privées sur ce téléphone.</Text>
@@ -489,6 +525,7 @@ export default function App() {
         </View>
       ))}
     </ScrollView>
+    </View>
   );
 
   const renderHaniAI = () => (
@@ -527,7 +564,7 @@ export default function App() {
           <ScrollView style={styles.memorySheet} contentContainerStyle={styles.memorySheetContent} keyboardShouldPersistTaps="handled">
             <Pressable style={styles.close} onPress={() => setMemoryModalVisible(false)}><Text style={styles.closeText}>Fermer ✕</Text></Pressable>
             <Text style={styles.storyTitle}>La mémoire de HANI AI 🧠</Text>
-            <Text style={styles.body}>Écris ici les informations que tu souhaites que HANI AI retienne : tes préférences, tes projets, tes habitudes ou les détails importants. Tu peux les modifier ou les effacer quand tu veux.</Text>
+            <Text style={styles.body}>Écris ici les informations que tu souhaites conserver. Tu peux aussi envoyer dans le chat « Souviens-toi que… » ou « Retiens que… » : HANI AI ajoutera cette information à sa mémoire locale. Seuls ces ordres explicites déclenchent l’enregistrement automatique. Tu peux tout modifier ou effacer quand tu veux.</Text>
             <TextInput value={memoryDraft} onChangeText={setMemoryDraft} multiline textAlignVertical="top" maxLength={5000} placeholder="Ex. J'aime les réponses courtes et douces..." placeholderTextColor="#A98796" style={[styles.input, styles.memoryInput]} />
             <Text style={styles.memoryCounter}>{memoryDraft.length}/5000 caractères · Conservée sur cet appareil</Text>
             <View style={styles.memoryToggleRow}>
@@ -634,7 +671,7 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  safe:{flex:1,backgroundColor:PALE}, main:{flex:1}, content:{paddingHorizontal:16,paddingTop:54,paddingBottom:34,flexGrow:1},
+  safe:{flex:1,backgroundColor:PALE}, main:{flex:1}, page:{flex:1},content:{paddingHorizontal:16,paddingTop:18,paddingBottom:34,flexGrow:1},
   authScreen:{flex:1,justifyContent:'center',padding:28,backgroundColor:PALE},
   disabledButton:{opacity:0.6},
   authFlower:{fontSize:58,color:'#D88EAC',textAlign:'center',marginBottom:14},
