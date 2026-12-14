@@ -122,6 +122,9 @@ export default function App() {
   const [chatMessages, setChatMessages] = useState([{ id: 'welcome', role: 'assistant', text: 'Bonjour 💗 Je suis HANI AI. Tu peux me parler de tes idées, de tes journées ou me poser tes questions.' }]);
   const [chatDraft, setChatDraft] = useState('');
   const [chatBusy, setChatBusy] = useState(false);
+  const [summaryModalVisible, setSummaryModalVisible] = useState(false);
+  const [summaryBusy, setSummaryBusy] = useState(false);
+  const [personalSummary, setPersonalSummary] = useState('');
   const [chatError, setChatError] = useState('');
   const [haniMemory, setHaniMemory] = useState('');
   const [memoryDraft, setMemoryDraft] = useState('');
@@ -207,6 +210,7 @@ export default function App() {
   useEffect(() => {
     if (authMode !== 'unlocked') return undefined;
     const onHardwareBack = () => {
+      if (summaryModalVisible) { setSummaryModalVisible(false); return true; }
       if (memoryModalVisible) { setMemoryModalVisible(false); return true; }
       if (reminderModalVisible) { setReminderModalVisible(false); return true; }
       if (selectedStory) { setSelectedStory(null); return true; }
@@ -222,7 +226,7 @@ export default function App() {
     };
     const subscription = BackHandler.addEventListener('hardwareBackPress', onHardwareBack);
     return () => subscription.remove();
-  }, [authMode, memoryModalVisible, reminderModalVisible, selectedStory, drawerVisible, tab, tabHistory]);
+  }, [authMode, memoryModalVisible, summaryModalVisible, reminderModalVisible, selectedStory, drawerVisible, tab, tabHistory]);
   useEffect(() => {
     const restoreHaniMemory = async () => {
       try {
@@ -254,6 +258,35 @@ export default function App() {
     };
     restoreHaniMemory();
   }, []);
+
+  const generatePersonalSummary = async () => {
+    if (!useDiaryContext) {
+      Alert.alert('Accès au journal désactivé', 'Pour créer un bilan, autorise d’abord l’accès aux cinq dernières pages dans Mémoire. Rien ne sera transmis sans ton accord.');
+      return;
+    }
+    if (!entries.length) {
+      Alert.alert('Journal vide', 'Écris d’abord quelques pages dans ton journal pour que HANI AI puisse préparer un bilan.');
+      return;
+    }
+    setSummaryBusy(true);
+    setPersonalSummary('');
+    setSummaryModalVisible(true);
+    try {
+      const pages = entries.slice(0, 5).map(item => `Date : ${item.date || 'Non précisée'}\nTitre : ${item.title || 'Souvenir'}\nTexte : ${(item.text || '').slice(0, 1000)}`).join('\n\n---\n\n');
+      const model = await getHaniModel();
+      const chat = model.startChat({ history: [] });
+      const result = await chat.sendMessage(
+        'Prépare un bilan personnel doux, fidèle et nuancé à partir uniquement des pages de journal ci-dessous. Réponds en français, sans Markdown ni astérisques. Fais ressortir les thèmes récurrents, les petites avancées et les besoins exprimés, puis propose une question de réflexion bienveillante. Ne pose aucun diagnostic, ne suppose rien qui ne soit pas écrit et ne transforme pas les difficultés en positivité forcée. Précise qu’il s’agit d’un aperçu limité aux pages partagées.\n\n' + pages
+      );
+      const reply = cleanHaniReply(result.response.text());
+      if (!reply) throw new Error('Bilan vide');
+      setPersonalSummary(reply);
+    } catch (error) {
+      setPersonalSummary('HANI AI n’a pas pu préparer ton bilan pour le moment. Réessaie lorsque la connexion sera disponible.');
+    } finally {
+      setSummaryBusy(false);
+    }
+  };
 
   const saveHaniMemory = async () => {
     try {
@@ -953,6 +986,9 @@ export default function App() {
           <Text style={styles.chatTitle}>HANI AI ✿</Text>
           <Text style={styles.chatSubtitle}>{!chatHistoryReady ? 'Restauration de ta mémoire…' : 'Mémoire conservée sur cet appareil'}</Text>
         </View>
+        <Pressable style={styles.memoryButton} onPress={generatePersonalSummary} disabled={summaryBusy}>
+          <Text style={styles.memoryButtonText}>{summaryBusy ? 'Bilan…' : 'Bilan'}</Text>
+        </Pressable>
         <Pressable style={styles.memoryButton} onPress={() => { setMemoryDraft(haniMemory); setMemoryModalVisible(true); }}>
           <Text style={styles.memoryButtonText}>🧠 Mémoire</Text>
         </Pressable>
@@ -991,6 +1027,16 @@ export default function App() {
               ))}
             </ScrollView>
             <Pressable style={styles.primaryButton} onPress={startNewConversation}><Text style={styles.primaryText}>＋ Nouvelle conversation</Text></Pressable>
+          </View>
+        </View>
+      </Modal>
+      <Modal visible={summaryModalVisible} animationType="slide" transparent onRequestClose={() => setSummaryModalVisible(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.memorySheet}>
+            <Pressable style={styles.close} onPress={() => setSummaryModalVisible(false)}><Text style={styles.closeText}>Fermer ✕</Text></Pressable>
+            <Text style={styles.storyTitle}>Ton bilan personnel 🌷</Text>
+            <Text style={styles.body}>Un aperçu construit uniquement à partir des cinq dernières pages de journal que tu as autorisé HANI AI à consulter.</Text>
+            {summaryBusy ? <Text style={styles.empty}>HANI AI relit les pages autorisées et prépare ton bilan…</Text> : <ScrollView style={{maxHeight:420}}><Text selectable style={styles.storyText}>{personalSummary}</Text></ScrollView>}
           </View>
         </View>
       </Modal>
