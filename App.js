@@ -27,11 +27,14 @@ const extractExplicitMemory = (message) => {
 };
 
 const extractStableMemory = (message) => {
-  const value = String(message || '').trim();
+  const value = String(message || '').trim().replace(/\\s+/g, ' ');
   if (value.length < 12 || value.length > 260) return null;
-  if (!/^(?:je préfère|je prefere|j'aime|j’aime|je n'aime pas|je n’aime pas|mon objectif est|mon projet est|je travaille sur|je développe|je developpe|je souhaite apprendre|je veux apprendre)\b/i.test(value)) return null;
-  if (/mot de passe|code pin|code secret|santé|sante|maladie|médicament|medicament|religion|politique|orientation sexuelle/i.test(value)) return null;
-  return value.replace(/[.!?]+$/, '');
+  // Ne mémoriser automatiquement que les préférences, projets et objectifs
+  // formulés clairement, jamais les confidences sensibles.
+  const stablePattern = /^(?:je préfère|je prefere|j'aime|j’aime|je n'aime pas|je n’aime pas|mon objectif est|mon projet est|je travaille sur|je développe|je developpe|je suis en train de (?:développer|developper|créer|creer|construire|préparer|preparer)|je prépare|je prepare|je souhaite apprendre|je veux apprendre|j'apprends|j’apprends|je compte (?:créer|creer|développer|developper|lancer)|je cherche à apprendre|je cherche a apprendre)\\b/i;
+  if (!stablePattern.test(value)) return null;
+  if (/mot de passe|code pin|code secret|numéro de carte|numero de carte|donnée médicale|donnee medicale|santé|sante|maladie|médicament|medicament|diagnostic|religion|politique|orientation sexuelle|vie sexuelle|traumatisme/i.test(value)) return null;
+  return value.replace(/[.!?]+$/, '').slice(0, 260);
 };
 
 const cleanHaniReply = (value) => String(value || '')
