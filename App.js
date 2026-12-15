@@ -594,6 +594,13 @@ export default function App() {
   const sendHaniMessage = async (spokenMessage) => {
     const message = (typeof spokenMessage === 'string' ? spokenMessage : chatDraft).trim();
     if (!message || chatBusy || !chatHistoryReady) return;
+    const navigationUserMessage = { id: String(Date.now()), role: 'user', text: message };
+    const commandHandled = await runHaniVoiceCommand(message);
+    if (commandHandled) {
+      setChatMessages(previous => [...previous, navigationUserMessage].slice(-61));
+      setChatDraft('');
+      return;
+    }
     if (/^(?:hani(?:\s+ai)?[,:;\s-]*)?(?:commence\s+une\s+)?nouvelle\s+conversation[.!\s]*$/i.test(message)) {
       await startNewConversation();
       return;
@@ -675,18 +682,59 @@ export default function App() {
     };
 
     const routes = [
-      { pattern: /^(?:ouvre|affiche|va dans|montre)(?: moi)? (?:mon )?journal$/, tab: 'Journal', label: 'journal' },
-      { pattern: /^(?:ouvre|affiche|va dans|montre)(?: moi)? (?:ma )?galerie$/, tab: 'Galerie', label: 'galerie' },
-      { pattern: /^(?:ouvre|affiche|va dans|montre)(?: moi)? (?:la )?chronologie$/, tab: 'Chronologie', label: 'chronologie' },
-      { pattern: /^(?:ouvre|affiche|va dans|montre)(?: moi)? (?:la )?carte des souvenirs$/, tab: 'Carte des souvenirs', label: 'carte des souvenirs' },
-      { pattern: /^(?:ouvre|affiche|va dans|montre)(?: moi)? (?:le )?livre de vie$/, tab: 'Livre de vie', label: 'livre de vie' },
-      { pattern: /^(?:ouvre|affiche|va dans|montre)(?: moi)? (?:hani ai|l assistant)$/, tab: 'HANI AI', label: 'HANI AI' },
-      { pattern: /^(?:ouvre|affiche|va dans|montre)(?: moi)? (?:mes )?(?:objectifs|reves|motivation)$/, tab: 'Motivation', label: 'tes objectifs' }
+      { aliases: ['accueil', 'la page accueil', 'la page d accueil', 'la maison', 'ecran principal', 'page principale', 'retour a l accueil'], tab: 'Accueil', label: 'l’accueil' },
+      { aliases: ['journal', 'mon journal', 'ecriture', 'mes ecrits', 'pages du journal'], tab: 'Journal', label: 'ton journal' },
+      { aliases: ['galerie', 'ma galerie', 'galerie des souvenirs', 'mes photos', 'mes images', 'photos et souvenirs'], tab: 'Galerie', label: 'ta galerie' },
+      { aliases: ['chronologie', 'ma chronologie', 'chronologie de ma vie', 'histoire de ma vie', 'ligne du temps'], tab: 'Chronologie', label: 'ta chronologie' },
+      { aliases: ['carte', 'carte des souvenirs', 'ma carte des souvenirs', 'carte de mes souvenirs', 'lieux de mes souvenirs'], tab: 'Carte des souvenirs', label: 'la carte des souvenirs' },
+      { aliases: ['livre de vie', 'mon livre de vie', 'livre de ma vie', 'pdf de ma vie'], tab: 'Livre de vie', label: 'ton livre de vie' },
+      { aliases: ['hani ai', 'hani', 'assistante', 'assistant', 'discussion avec hani', 'chat hani'], tab: 'HANI AI', label: 'HANI AI' },
+      { aliases: ['motivation', 'ma motivation', 'histoires inspirantes', 'histoires de motivation', 'inspiration'], tab: 'Motivation', label: 'tes histoires inspirantes' },
+      { aliases: ['humeur', 'mon humeur', 'suivi humeur', 'mes emotions', 'mes émotions'], tab: 'Humeur', label: 'ton espace humeur' },
+      { aliases: ['mes reves', 'mes rêves', 'reves', 'rêves', 'mes objectifs', 'objectifs', 'mes projets'], tab: 'Mes rêves', label: 'tes rêves et objectifs' },
+      { aliases: ['lettres', 'mes lettres', 'lettres a moi meme', 'lettres à moi-même', 'mes correspondances'], tab: 'Lettres', label: 'tes lettres' }
     ];
-    const route = routes.find(item => item.pattern.test(normalized));
+    const navigationRequest = /^(?:(?:hani(?: ai)?[ ,;:-]*)?(?:ouvre|affiche|montre|va dans|vas dans|emmene moi dans|emmène moi dans|conduis moi dans|conduis-moi dans|dirige moi vers|dirige-moi vers|amene moi a|amène moi à|retourne a|retourne à|reviens a|reviens à|je veux voir|je veux aller dans|accede a|accède à)\s+)(?:mon |ma |mes |le |la |les |l )?(.+)$/;
+    const requestedDestination = normalized.match(navigationRequest)?.[1] || (
+      /^(?:hani(?: ai)?[ ,;:-]*)?(?:accueil|journal|galerie|chronologie|carte des souvenirs|livre de vie|motivation|humeur|mes reves|mes objectifs|lettres|coffre fort)(?:\s+.*)?$/.test(normalized)
+        ? normalized.replace(/^(?:hani(?: ai)?[ ,;:-]*)?/, '').replace(/^(?:mon |ma |mes |le |la |les |l )/, '')
+        : ''
+    );
+    const destination = String(requestedDestination || '').trim().replace(/^(?:mon |ma |mes |le |la |les |l )/, '');
+    const route = routes.find(item => item.aliases.some(alias => {
+      const cleanAlias = alias.toLocaleLowerCase('fr-FR').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/[’']/g, ' ');
+      return cleanAlias === destination || cleanAlias === destination.replace(/[’']/g, ' ');
+    }));
     if (route) {
       navigateTo(route.tab);
-      confirmReply("D'accord, j'ouvre " + route.label + '.');
+      confirmReply("Bien sûr, je t’emmène vers " + route.label + '.');
+      return true;
+    }
+
+    if (/^(?:retour|reviens|page precedente|page précédente|retourne en arriere|retourne en arrière|reviens en arriere|reviens en arrière)$/.test(normalized)) {
+      if (tabHistory.length > 0) {
+        const previousTab = tabHistory[tabHistory.length - 1];
+        setTabHistory(previous => previous.slice(0, -1));
+        setTab(previousTab);
+        setDrawerVisible(false);
+        confirmReply('Je reviens à la page précédente.');
+      } else {
+        navigateTo('Accueil');
+        confirmReply('Tu es revenue à l’accueil.');
+      }
+      return true;
+    }
+
+    if (/^(?:ouvre|affiche|va dans|montre)(?: moi)? (?:le )?coffre fort$/.test(normalized)) {
+      openPrivateVault();
+      confirmReply('J’ouvre ton coffre-fort privé. Il reste protégé par son code.');
+      return true;
+    }
+
+    if (/^(?:ouvre|affiche|va dans|montre)(?: moi)? (?:les )?(?:parametres|paramètres|personnalisation|apparence|themes|thèmes)$/.test(normalized)) {
+      setDrawerVisible(false);
+      setAppearanceModalVisible(true);
+      confirmReply('J’ouvre les paramètres d’apparence.');
       return true;
     }
 
