@@ -168,7 +168,7 @@ export default function App() {
     const transcript = event.results?.[0]?.transcript;
     if (transcript && (journalDictationActiveRef.current || journalDictationPendingRef.current)) {
       const base = journalDictationBaseRef.current;
-      const separator = base && !/\\s$/.test(base) ? '\\n\\n' : '';
+      const separator = base && !/\s$/.test(base) ? '\n\n' : '';
       setDraft(base + separator + transcript);
       if (event.isFinal) journalDictationBaseRef.current = base + separator + transcript;
       return;
@@ -226,6 +226,14 @@ export default function App() {
   const toggleJournalDictation = async () => {
     if (journalDictation || journalDictationPendingRef.current) {
       ExpoSpeechRecognitionModule.stop();
+      return;
+    }
+    if (recording) {
+      Alert.alert('Enregistrement en cours', 'Arrête d’abord la note audio avant de lancer la dictée.');
+      return;
+    }
+    if (voiceListening) {
+      Alert.alert('Reconnaissance en cours', 'Arrête d’abord la dictée du chat avant de dicter dans ton journal.');
       return;
     }
     try {
@@ -704,6 +712,10 @@ export default function App() {
   };
 
   const startJournalRecording = async () => {
+    if (journalDictation || journalDictationPendingRef.current || voiceListening) {
+      Alert.alert('Microphone déjà utilisé', 'Arrête d’abord la reconnaissance vocale avant de lancer un enregistrement audio.');
+      return;
+    }
     try {
       const permission = await Audio.requestPermissionsAsync();
       if (!permission.granted) {
