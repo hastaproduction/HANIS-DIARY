@@ -1632,7 +1632,6 @@ export default function App() {
     <SafeAreaView style={[styles.safe, { backgroundColor: themePalette.background }]}>
       <StatusBar barStyle="dark-content" backgroundColor={themePalette.background} />
       <View style={[styles.main, { backgroundColor: themePalette.background }]}>{screens[tab]()}</View>
-      {tab !== 'HANI AI' && <View style={[styles.nav, { backgroundColor: themePalette.surface, borderColor: themePalette.border }]}>{[{n:'Accueil',p:require('./assets/accueil.png')},{n:'Journal',p:require('./assets/journal.png')},{n:'HANI AI',i:'✿'},{n:'Humeur',p:require('./assets/humeur.png')},{n:'Mes rêves',p:require('./assets/reves.png')}].map(x => <Pressable key={x.n} onPress={() => navigateTo(x.n)} style={styles.navItem}>{x.p ? <Image source={x.p} style={[styles.navPhoto, tab===x.n && styles.navPhotoActive]} /> : <Text style={[styles.navIcon, tab===x.n && styles.navActive]}>{x.i}</Text>}<Text style={[styles.navLabel, tab===x.n && styles.navActive]}>{x.n}</Text></Pressable>)}</View>}
       <Modal visible={drawerVisible} animationType="none" transparent onRequestClose={() => setDrawerVisible(false)}>
         <View style={styles.drawerBackdrop}>
           <Animated.View pointerEvents="none" style={[styles.drawerScrimLayer, { opacity: drawerBackdropOpacity }]} />
