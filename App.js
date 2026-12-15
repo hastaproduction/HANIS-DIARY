@@ -664,11 +664,89 @@ export default function App() {
     }
   };
 
+  const runHaniVoiceCommand = async (spokenText) => {
+    const command = String(spokenText || '').trim();
+    const normalized = command.toLocaleLowerCase('fr-FR').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/[’']/g, ' ').replace(/[.!?]+$/g, '').trim();
+    const confirmReply = (message) => {
+      const id = String(Date.now()) + '-command';
+      setChatMessages(previous => [...previous, { id, role: 'assistant', text: message }].slice(-61));
+      if (autoSpeak) speakHaniReply(message, id);
+      else if (continuousConversationRef.current) setTimeout(() => startVoiceRecognition(), 350);
+    };
+
+    const routes = [
+      { pattern: /^(?:ouvre|affiche|va dans|montre)(?: moi)? (?:mon )?journal$/, tab: 'Journal', label: 'journal' },
+      { pattern: /^(?:ouvre|affiche|va dans|montre)(?: moi)? (?:ma )?galerie$/, tab: 'Galerie', label: 'galerie' },
+      { pattern: /^(?:ouvre|affiche|va dans|montre)(?: moi)? (?:la )?chronologie$/, tab: 'Chronologie', label: 'chronologie' },
+      { pattern: /^(?:ouvre|affiche|va dans|montre)(?: moi)? (?:la )?carte des souvenirs$/, tab: 'Carte des souvenirs', label: 'carte des souvenirs' },
+      { pattern: /^(?:ouvre|affiche|va dans|montre)(?: moi)? (?:le )?livre de vie$/, tab: 'Livre de vie', label: 'livre de vie' },
+      { pattern: /^(?:ouvre|affiche|va dans|montre)(?: moi)? (?:hani ai|l assistant)$/, tab: 'HANI AI', label: 'HANI AI' },
+      { pattern: /^(?:ouvre|affiche|va dans|montre)(?: moi)? (?:mes )?(?:objectifs|reves|motivation)$/, tab: 'Motivation', label: 'tes objectifs' }
+    ];
+    const route = routes.find(item => item.pattern.test(normalized));
+    if (route) {
+      navigateTo(route.tab);
+      confirmReply("D'accord, j'ouvre " + route.label + '.');
+      return true;
+    }
+
+    const journalMatch = command.match(/^(?:hani(?: ai)?[, ]+)?(?:note|ajoute|enregistre) (?:dans )?(?:mon )?(?:journal|une page dans mon journal)\s*[:,-]?\s*(.+)$/i);
+    if (journalMatch && journalMatch[1].trim()) {
+      const text = journalMatch[1].trim();
+      const next = [{ id: String(Date.now()), title: 'Souvenir dicté à HANI', text, attachments: [], date: new Date().toLocaleDateString('fr-FR'), location: null }, ...entries];
+      setEntries(next);
+      await AsyncStorage.setItem('hanis_diary_entries', JSON.stringify(next));
+      confirmReply('C’est enregistré dans ton journal. Tu peux retrouver cette page dans tes souvenirs.');
+      return true;
+    }
+
+    const goalMatch = command.match(/^(?:hani(?: ai)?[, ]+)?(?:ajoute|crée|cree|note) (?:un )?(?:objectif|rêve|reve)\s*[:,-]?\s*(.+)$/i);
+    if (goalMatch && goalMatch[1].trim()) {
+      const text = goalMatch[1].trim();
+      const next = [{ id: String(Date.now()), text, done: false, date: new Date().toLocaleDateString('fr-FR') }, ...goals];
+      setGoals(next);
+      await AsyncStorage.setItem('hanis_diary_goals', JSON.stringify(next));
+      confirmReply('Ton objectif est ajouté : ' + text);
+      return true;
+    }
+
+    const moodNames = [
+      { words: ['heureuse', 'heureux', 'joyeuse', 'joyeux'], t: 'Heureuse', e: '😊' },
+      { words: ['reconnaissante', 'reconnaissant'], t: 'Reconnaissante', e: '🥰' },
+      { words: ['paisible', 'calme', 'sereine', 'serein'], t: 'Paisible', e: '😌' },
+      { words: ['triste'], t: 'Triste', e: '😔' },
+      { words: ['stressee', 'stresse', 'angoissee', 'angoisse'], t: 'Stressée', e: '😣' },
+      { words: ['fatiguee', 'fatigue'], t: 'Fatiguée', e: '😴' }
+    ];
+    if (/^(?:enregistre|note|mets|indique) (?:mon )?humeur\s*/.test(normalized)) {
+      const selected = moodNames.find(item => item.words.some(word => normalized.includes(word)));
+      if (selected) {
+        await saveMood(selected);
+        confirmReply('J’ai enregistré ton humeur : ' + selected.t + '.');
+      } else {
+        confirmReply('Dis par exemple : « HANI, enregistre mon humeur : heureuse, triste ou paisible ».');
+      }
+      return true;
+    }
+
+    if (/^(?:arrete|stoppe|termine) (?:la )?(?:conversation continue|ecoute|mode vocal)$/.test(normalized)) {
+      setContinuousConversation(false);
+      AsyncStorage.setItem('hani_ai_continuous_conversation', 'false').catch(() => {});
+      if (voiceListening) ExpoSpeechRecognitionModule.stop();
+      confirmReply('Le mode vocal continu est désactivé.');
+      return true;
+    }
+    return false;
+  };
+
   useEffect(() => {
     if (!continuousConversation || !voiceFinalTranscript || voiceListening || chatBusy) return;
     const transcript = voiceFinalTranscript;
     setVoiceFinalTranscript('');
-    sendHaniMessage(transcript);
+    runHaniVoiceCommand(transcript).then(handled => {
+      if (!handled) sendHaniMessage(transcript);
+      else if (continuousConversationRef.current && !autoSpeak) setTimeout(() => startVoiceRecognition(), 500);
+    }).catch(() => sendHaniMessage(transcript));
   }, [voiceFinalTranscript, voiceListening, chatBusy, continuousConversation]);
 
   useEffect(() => {
@@ -1615,7 +1693,7 @@ export default function App() {
                 <View style={styles.drawerSettingRow}>
                   <View style={styles.drawerSettingText}>
                     <Text style={styles.drawerSettingTitle}>Conversation continue</Text>
-                    <Text style={styles.drawerSettingDescription}>Après une réponse, HANI AI réécoute automatiquement pour poursuivre l’échange.</Text>
+                    <Text style={styles.drawerSettingDescription}>HANI AI écoute tes demandes et peut ouvrir des rubriques, ajouter un souvenir ou un objectif et noter ton humeur à la voix.</Text>
                   </View>
                   <Switch value={continuousConversation} onValueChange={async value => {
                     setContinuousConversation(value);
