@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { SafeAreaView, View, Text, TextInput, Pressable, ScrollView, StyleSheet, StatusBar, Modal, Alert, KeyboardAvoidingView, Platform, Switch, BackHandler, Animated, Image } from 'react-native';
+import { SafeAreaView, View, Text, TextInput, Pressable, ScrollView, StyleSheet, StatusBar, Modal, Alert, KeyboardAvoidingView, Platform, Switch, BackHandler, Animated, Image, AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import * as LocalAuthentication from 'expo-local-authentication';
@@ -15,6 +15,12 @@ import { stories } from './src/stories';
 const PINK = '#F7DCE7';
 const DEEP = '#7D4059';
 const PALE = '#FFF7FA';
+
+const DIARY_THEMES = {
+  rose: { label: 'Rose poudré', background: '#FFF7FA', surface: '#FFFFFF', accent: '#7D4059', soft: '#F7DCE7', border: '#F2DFE7' },
+  lavande: { label: 'Lavande', background: '#F8F5FF', surface: '#FFFFFF', accent: '#5D4A7D', soft: '#EAE2FA', border: '#E4DCF3' },
+  ocean: { label: 'Bleu lagon', background: '#F1FAFC', surface: '#FFFFFF', accent: '#245D68', soft: '#DDF1F3', border: '#D3E9EC' }
+};
 
 // Les souvenirs explicites sont prioritaires. Les préférences et projets stables
 // peuvent aussi être retenus automatiquement, sans enregistrer de données sensibles.
@@ -122,6 +128,11 @@ export default function App() {
   const [pinConfirm, setPinConfirm] = useState('');
   const [savedPin, setSavedPin] = useState('');
   const [biometricAvailable, setBiometricAvailable] = useState(false);
+  const [themeChoice, setThemeChoice] = useState('rose');
+  const [appearanceModalVisible, setAppearanceModalVisible] = useState(false);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const themePalette = DIARY_THEMES[themeChoice] || DIARY_THEMES.rose;
+  const autoLockTimerRef = useRef(null);
   const [goals, setGoals] = useState([]);
   const [goalDraft, setGoalDraft] = useState('');
   const [letterTitle, setLetterTitle] = useState('');
@@ -594,6 +605,31 @@ export default function App() {
   }, [voiceFinalTranscript, voiceListening, chatBusy, continuousConversation]);
 
   useEffect(() => {
+    AsyncStorage.getItem('hanis_diary_theme').then(value => {
+      if (value && DIARY_THEMES[value]) setThemeChoice(value);
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', nextState => {
+      if (nextState === 'active') {
+        if (autoLockTimerRef.current) clearTimeout(autoLockTimerRef.current);
+        autoLockTimerRef.current = null;
+      } else if (nextState === 'background' && authMode === 'unlocked') {
+        if (autoLockTimerRef.current) clearTimeout(autoLockTimerRef.current);
+        autoLockTimerRef.current = setTimeout(() => {
+          setPinInput('');
+          setAuthMode('unlock');
+        }, 60000);
+      }
+    });
+    return () => {
+      subscription.remove();
+      if (autoLockTimerRef.current) clearTimeout(autoLockTimerRef.current);
+    };
+  }, [authMode]);
+
+  useEffect(() => {
     const prepareSecurity = async () => {
       try {
         const storedPin = await SecureStore.getItemAsync('hanis_diary_pin');
@@ -638,6 +674,114 @@ export default function App() {
       setPinInput('');
       Alert.alert('Code incorrect', 'Réessaie avec ton code PIN.');
     }
+  };
+
+  const lockDiaryNow = () => {
+    setPinInput('');
+    setDrawerVisible(false);
+    setAuthMode('unlock');
+  };
+
+  const saveDiaryTheme = async (choice) => {
+    if (!DIARY_THEMES[choice]) return;
+    setThemeChoice(choice);
+    try { await AsyncStorage.setItem('hanis_diary_theme', choice); } catch (error) {
+      Alert.alert('Apparence', 'Le thème n’a pas pu être mémorisé sur ce téléphone.');
+    }
+  };
+
+  const exportDiaryBackup = async () => {
+    if (backupBusy) return;
+    setBackupBusy(true);
+    try {
+      if (Platform.OS !== 'android' || !FileSystem.StorageAccessFramework) {
+        Alert.alert('Sauvegarde indisponible', 'La sauvegarde vers un dossier est actuellement disponible sur Android.');
+        return;
+      }
+      const permission = await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
+      if (!permission.granted) return;
+      const keys = (await AsyncStorage.getAllKeys()).filter(key => key.startsWith('hanis_diary_') || key.startsWith('hani_ai_'));
+      const pairs = await AsyncStorage.multiGet(keys);
+      const data = Object.fromEntries(pairs);
+      const media = [];
+      let mediaIndex = 0;
+      let savedEntries = [];
+      try { savedEntries = JSON.parse(data.hanis_diary_entries || '[]'); } catch (error) { savedEntries = []; }
+      for (const entry of savedEntries) {
+        for (const attachment of (entry.attachments || [])) {
+          if (!attachment.uri || !String(attachment.uri).startsWith('file://')) continue;
+          try {
+            const base64 = await FileSystem.readAsStringAsync(attachment.uri, { encoding: FileSystem.EncodingType.Base64 });
+            const mediaId = `media-${mediaIndex++}`;
+            const extension = (String(attachment.uri).split('?')[0].match(/\.([a-zA-Z0-9]{2,5})$/) || [])[1] || (attachment.type === 'audio' ? 'm4a' : attachment.type === 'video' ? 'mp4' : 'jpg');
+            media.push({ id: mediaId, extension, base64 });
+            attachment.uri = `backup-media://${mediaId}`;
+          } catch (error) {
+            throw new Error('Un média du journal n’a pas pu être lu. Aucun fichier de sauvegarde n’a été créé.');
+          }
+        }
+      }
+      data.hanis_diary_entries = JSON.stringify(savedEntries);
+      const payload = { format: 'hanis-diary-backup', version: 1, createdAt: new Date().toISOString(), data, media };
+      const fileName = `HANI-DIARY-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+      const fileUri = await FileSystem.StorageAccessFramework.createFileAsync(permission.directoryUri, fileName, 'application/json');
+      await FileSystem.writeAsStringAsync(fileUri, JSON.stringify(payload), { encoding: FileSystem.EncodingType.UTF8 });
+      Alert.alert('Sauvegarde terminée', `Tes données et ${media.length} pièce(s) jointe(s) ont été sauvegardées dans le dossier choisi.`);
+    } catch (error) {
+      Alert.alert('Sauvegarde impossible', error?.message || 'Une erreur est survenue. Réessaie avec un autre dossier.');
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const restoreDiaryBackup = async () => {
+    if (backupBusy) return;
+    Alert.alert('Restaurer une sauvegarde ?', 'La restauration remplacera les données locales HANI’S DIARY et HANI AI présentes sur ce téléphone. Fais d’abord une sauvegarde actuelle si tu souhaites les conserver.', [
+      { text: 'Annuler', style: 'cancel' },
+      { text: 'Continuer', style: 'destructive', onPress: async () => {
+        setBackupBusy(true);
+        try {
+          if (Platform.OS !== 'android' || !FileSystem.StorageAccessFramework) throw new Error('La restauration par dossier est disponible sur Android.');
+          const permission = await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
+          if (!permission.granted) return;
+          const files = await FileSystem.StorageAccessFramework.readDirectoryAsync(permission.directoryUri);
+          const candidates = files.filter(uri => /HANI-DIARY-backup-.*\.json$/i.test(decodeURIComponent(uri)));
+          if (!candidates.length) throw new Error('Aucun fichier HANI-DIARY-backup-*.json trouvé dans ce dossier.');
+          const selectedUri = candidates.sort().reverse()[0];
+          const raw = await FileSystem.readAsStringAsync(selectedUri, { encoding: FileSystem.EncodingType.UTF8 });
+          const payload = JSON.parse(raw);
+          if (payload?.format !== 'hanis-diary-backup' || payload?.version !== 1 || !payload.data || typeof payload.data !== 'object') throw new Error('Ce fichier n’est pas une sauvegarde HANI’S DIARY valide.');
+          const mediaDirectory = FileSystem.documentDirectory + 'journal-media/';
+          const directoryInfo = await FileSystem.getInfoAsync(mediaDirectory);
+          if (!directoryInfo.exists) await FileSystem.makeDirectoryAsync(mediaDirectory, { intermediates: true });
+          const mediaMap = {};
+          for (const item of (Array.isArray(payload.media) ? payload.media : [])) {
+            if (!item?.id || !item?.base64) continue;
+            const destination = mediaDirectory + 'restore-' + Date.now() + '-' + item.id + '.' + String(item.extension || 'dat').replace(/[^a-zA-Z0-9]/g, '');
+            await FileSystem.writeAsStringAsync(destination, item.base64, { encoding: FileSystem.EncodingType.Base64 });
+            mediaMap[item.id] = destination;
+          }
+          const allowed = Object.entries(payload.data).filter(([key, value]) => (key.startsWith('hanis_diary_') || key.startsWith('hani_ai_')) && typeof value === 'string');
+          const entriesPair = allowed.find(([key]) => key === 'hanis_diary_entries');
+          if (entriesPair) {
+            const restoredEntries = JSON.parse(entriesPair[1]);
+            for (const entry of restoredEntries) for (const attachment of (entry.attachments || [])) {
+              const match = String(attachment.uri || '').match(/^backup-media:\/\/(.+)$/);
+              if (match && mediaMap[match[1]]) attachment.uri = mediaMap[match[1]];
+            }
+            entriesPair[1] = JSON.stringify(restoredEntries);
+          }
+          const currentKeys = (await AsyncStorage.getAllKeys()).filter(key => key.startsWith('hanis_diary_') || key.startsWith('hani_ai_'));
+          if (currentKeys.length) await AsyncStorage.multiRemove(currentKeys);
+          if (allowed.length) await AsyncStorage.multiSet(allowed);
+          Alert.alert('Restauration terminée', 'Les données sauvegardées ont été restaurées. Ferme puis rouvre HANI’S DIARY pour recharger tout le contenu. Le code PIN de sécurité de cet appareil n’est pas remplacé.');
+        } catch (error) {
+          Alert.alert('Restauration impossible', error?.message || 'Le fichier n’a pas pu être restauré.');
+        } finally {
+          setBackupBusy(false);
+        }
+      }}
+    ]);
   };
 
   const unlockWithBiometrics = async () => {
@@ -907,7 +1051,7 @@ export default function App() {
   const filteredStories = stories.filter(item => (item.title + ' ' + item.category + ' ' + item.text).toLowerCase().includes(search.toLowerCase()));
 
   const Header = ({ subtitle }) => (
-    <View style={styles.header}>
+    <View style={[styles.header, { backgroundColor: themePalette.background }]}>
       <View style={styles.headerTop}>
         <Pressable accessibilityRole="button" accessibilityLabel="Ouvrir le menu" style={styles.menuButton} onPress={() => setDrawerVisible(true)}>
           <Text style={styles.menuButtonText}>☰</Text>
@@ -930,7 +1074,7 @@ export default function App() {
         <Text style={styles.eyebrow}>BIENVENUE DANS TON ESPACE</Text>
         <Text style={styles.welcomeTitle}>Chaque jour mérite{ '\n' }une belle page.</Text>
         <Text style={styles.body}>Prends un instant pour toi. Écris, garde tes souvenirs et rappelle-toi tout le chemin que tu as parcouru.</Text>
-        <Pressable style={styles.primaryButton} onPress={() => navigateTo('Journal')}><Text style={styles.primaryText}>Écrire dans mon journal  →</Text></Pressable>
+        <Pressable style={[styles.primaryButton, { backgroundColor: themePalette.accent }]} onPress={() => navigateTo('Journal')}><Text style={styles.primaryText}>Écrire dans mon journal  →</Text></Pressable>
       </View>
       <View style={styles.statRow}>
         <View style={styles.stat}><Text style={styles.statNumber}>{entries.length}</Text><Text style={styles.statLabel}>Souvenirs</Text></View>
@@ -978,7 +1122,7 @@ export default function App() {
       {journalDictation && <Text style={styles.recordingHint}>● Dictée en cours… parle naturellement puis appuie sur Arrêter.</Text>}
       {recording && <Text style={styles.recordingHint}>● Enregistrement en cours… appuie sur Arrêter lorsque tu as terminé.</Text>}
       {entryAttachments.length > 0 && <View style={styles.attachmentDraftList}><Text style={styles.attachmentHeading}>Pièces jointes ({entryAttachments.length})</Text>{entryAttachments.map(item => <View key={item.id} style={styles.attachmentDraftRow}><Text style={styles.attachmentDraftText}>{item.type === 'image' ? '📷 Photo' : item.type === 'video' ? '🎬 Vidéo' : '🎙 Note vocale'} · {item.name}</Text><Pressable onPress={() => removeJournalAttachment(item.id)}><Text style={styles.attachmentRemove}>Retirer</Text></Pressable></View>)}</View>}
-      <Pressable style={styles.primaryButton} onPress={saveEntry}><Text style={styles.primaryText}>{editingEntry ? 'Enregistrer les modifications' : 'Enregistrer mon souvenir'}</Text></Pressable>
+      <Pressable style={[styles.primaryButton, { backgroundColor: themePalette.accent }]} onPress={saveEntry}><Text style={styles.primaryText}>{editingEntry ? 'Enregistrer les modifications' : 'Enregistrer mon souvenir'}</Text></Pressable>
       {editingEntry && <Pressable style={styles.entryCancelButton} onPress={cancelEntryEdit}><Text style={styles.deleteText}>Annuler la modification</Text></Pressable>}
       <Text style={styles.sectionTitle}>Mes pages précédentes</Text>
       {entries.length === 0 ? <Text style={styles.empty}>Tes écrits apparaîtront ici. Ta première page t'attend.</Text> : entries.map(item => <View key={item.id} style={styles.entryCard}><Text style={styles.entryDate}>{item.date}</Text><Text style={styles.cardTitle}>{item.title}</Text>{item.text ? <Text style={styles.body}>{item.text}</Text> : null}{(item.attachments || []).map(media => <View key={media.id} style={styles.savedMediaBlock}>{media.type === 'image' ? <Image source={{ uri: media.uri }} style={styles.savedJournalImage} resizeMode="cover" /> : media.type === 'video' ? <View style={styles.savedVideo}><Video source={{ uri: media.uri }} style={styles.savedVideoPlayer} useNativeControls resizeMode={ResizeMode.CONTAIN} /></View> : <Pressable style={styles.savedAudioButton} onPress={() => toggleJournalAudio(media)}><Text style={styles.savedAudioText}>{playingAudioId === media.id ? 'Ⅱ Pause' : '▶ Écouter la note vocale'}</Text></Pressable>}</View>)}<Pressable accessibilityRole="button" onPress={() => editEntry(item)} style={styles.entryEditButton}><Text style={styles.entryEditText}>✎ Modifier cette page</Text></Pressable></View>)}
@@ -1253,15 +1397,15 @@ export default function App() {
   }
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <StatusBar barStyle="dark-content" backgroundColor={PALE} />
-      <View style={styles.main}>{screens[tab]()}</View>
-      {tab !== 'HANI AI' && <View style={styles.nav}>{[{n:'Accueil',p:require('./assets/accueil.png')},{n:'Journal',p:require('./assets/journal.png')},{n:'HANI AI',i:'✿'},{n:'Humeur',p:require('./assets/humeur.png')},{n:'Mes rêves',p:require('./assets/reves.png')}].map(x => <Pressable key={x.n} onPress={() => navigateTo(x.n)} style={styles.navItem}>{x.p ? <Image source={x.p} style={[styles.navPhoto, tab===x.n && styles.navPhotoActive]} /> : <Text style={[styles.navIcon, tab===x.n && styles.navActive]}>{x.i}</Text>}<Text style={[styles.navLabel, tab===x.n && styles.navActive]}>{x.n}</Text></Pressable>)}</View>}
+    <SafeAreaView style={[styles.safe, { backgroundColor: themePalette.background }]}>
+      <StatusBar barStyle="dark-content" backgroundColor={themePalette.background} />
+      <View style={[styles.main, { backgroundColor: themePalette.background }]}>{screens[tab]()}</View>
+      {tab !== 'HANI AI' && <View style={[styles.nav, { backgroundColor: themePalette.surface, borderColor: themePalette.border }]}>{[{n:'Accueil',p:require('./assets/accueil.png')},{n:'Journal',p:require('./assets/journal.png')},{n:'HANI AI',i:'✿'},{n:'Humeur',p:require('./assets/humeur.png')},{n:'Mes rêves',p:require('./assets/reves.png')}].map(x => <Pressable key={x.n} onPress={() => navigateTo(x.n)} style={styles.navItem}>{x.p ? <Image source={x.p} style={[styles.navPhoto, tab===x.n && styles.navPhotoActive]} /> : <Text style={[styles.navIcon, tab===x.n && styles.navActive]}>{x.i}</Text>}<Text style={[styles.navLabel, tab===x.n && styles.navActive]}>{x.n}</Text></Pressable>)}</View>}
       <Modal visible={drawerVisible} animationType="none" transparent onRequestClose={() => setDrawerVisible(false)}>
         <View style={styles.drawerBackdrop}>
           <Animated.View pointerEvents="none" style={[styles.drawerScrimLayer, { opacity: drawerBackdropOpacity }]} />
           <Pressable style={styles.drawerScrim} onPress={() => setDrawerVisible(false)} />
-          <Animated.View style={[styles.drawerPanel, { transform: [{ translateX: drawerTranslateX }] }]}>
+          <Animated.View style={[styles.drawerPanel, { backgroundColor: themePalette.background, transform: [{ translateX: drawerTranslateX }] }]}>
             <View style={styles.drawerHeader}>
               <Text style={styles.drawerFlower}>✿</Text>
               <Text style={styles.drawerBrand}>HANI'S DIARY</Text>
@@ -1275,6 +1419,16 @@ export default function App() {
                   <Text style={styles.drawerArrow}>›</Text>
                 </Pressable>
               ))}
+              <Text style={styles.drawerSectionTitle}>TON ESPACE PERSONNEL</Text>
+              <Pressable style={styles.drawerAction} onPress={() => { setDrawerVisible(false); setAppearanceModalVisible(true); }}>
+                <Text style={styles.drawerActionIcon}>◐</Text><Text style={styles.drawerActionText}>Personnaliser l’apparence</Text><Text style={styles.drawerActionCount}>{themePalette.label}</Text>
+              </Pressable>
+              <Pressable style={styles.drawerAction} onPress={() => { setDrawerVisible(false); Alert.alert('Sauvegarde et restauration', 'Protège tes souvenirs en créant une sauvegarde complète, puis restaure-la depuis un fichier.', [{ text: 'Annuler', style: 'cancel' }, { text: 'Sauvegarder', onPress: exportDiaryBackup }, { text: 'Restaurer', onPress: restoreDiaryBackup }]); }}>
+                <Text style={styles.drawerActionIcon}>▣</Text><Text style={styles.drawerActionText}>Sauvegarde et restauration</Text><Text style={styles.drawerActionCount}>{backupBusy ? '…' : '›'}</Text>
+              </Pressable>
+              <Pressable style={styles.drawerAction} onPress={lockDiaryNow}>
+                <Text style={styles.drawerActionIcon}>♙</Text><Text style={styles.drawerActionText}>Verrouiller maintenant</Text><Text style={styles.drawerActionCount}>PIN</Text>
+              </Pressable>
               <Text style={styles.drawerSectionTitle}>TON RYTHME</Text>
               <Pressable style={styles.drawerAction} onPress={() => { setDrawerVisible(false); setReminderModalVisible(true); }}>
                 <Text style={styles.drawerActionIcon}>◷</Text>
@@ -1315,6 +1469,22 @@ export default function App() {
             </ScrollView>
             <Text style={styles.drawerFooter}>Un espace rien qu'à toi · Version 1.0</Text>
           </Animated.View>
+        </View>
+      </Modal>
+      <Modal visible={appearanceModalVisible} animationType="slide" transparent onRequestClose={() => setAppearanceModalVisible(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.memorySheet}>
+            <Pressable style={styles.close} onPress={() => setAppearanceModalVisible(false)}><Text style={styles.closeText}>Fermer ✕</Text></Pressable>
+            <Text style={styles.storyTitle}>Personnaliser HANI’S DIARY</Text>
+            <Text style={styles.body}>Choisis l’ambiance de ton espace. Ton choix est conservé sur ce téléphone.</Text>
+            {Object.entries(DIARY_THEMES).map(([key, theme]) => (
+              <Pressable key={key} onPress={() => saveDiaryTheme(key)} style={[styles.drawerSettingRow, { borderColor: themeChoice === key ? theme.accent : theme.border, backgroundColor: theme.soft }]}>
+                <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: theme.accent }} />
+                <View style={{ flex: 1 }}><Text style={[styles.drawerSettingTitle, { color: theme.accent }]}>{theme.label}</Text><Text style={styles.drawerSettingDescription}>{key === 'rose' ? 'Doux et romantique' : key === 'lavande' ? 'Calme et apaisant' : 'Frais et lumineux'}</Text></View>
+                <Text style={[styles.drawerSettingTitle, { color: theme.accent }]}>{themeChoice === key ? '✓ Actif' : 'Choisir'}</Text>
+              </Pressable>
+            ))}
+          </View>
         </View>
       </Modal>
       <Modal visible={reminderModalVisible} animationType="slide" transparent onRequestClose={() => setReminderModalVisible(false)}>
