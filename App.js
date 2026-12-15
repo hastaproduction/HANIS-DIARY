@@ -9,12 +9,23 @@ import * as Speech from 'expo-speech';
 import * as Notifications from 'expo-notifications';
 import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';
+import * as Location from 'expo-location';
+import * as Print from 'expo-print';
+import * as Sharing from 'expo-sharing';
+import MapView, { Marker, UrlTile } from 'react-native-maps';
 import { Audio, Video, ResizeMode } from 'expo-av';
 import { stories } from './src/stories';
 
 const PINK = '#F7DCE7';
 const DEEP = '#7D4059';
 const PALE = '#FFF7FA';
+
+const parseDiaryDate = (value) => {
+  const match = String(value || '').match(/^(\\d{1,2})[\\/.-](\\d{1,2})[\\/.-](\\d{4})/);
+  if (!match) return 0;
+  return new Date(Number(match[3]), Number(match[2]) - 1, Number(match[1])).getTime();
+};
+const escapeHtml = (value) => String(value || '').replace(/[&<>\"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', "'": '&#39;' }[character]));
 
 const DIARY_THEMES = {
   rose: { label: 'Rose poudré', background: '#FFF7FA', surface: '#FFFFFF', accent: '#7D4059', soft: '#F7DCE7', border: '#F2DFE7' },
@@ -103,6 +114,9 @@ export default function App() {
   const [entries, setEntries] = useState([]);
   const [editingEntry, setEditingEntry] = useState(null);
   const [entryAttachments, setEntryAttachments] = useState([]);
+  const [placeDraft, setPlaceDraft] = useState('');
+  const [placeCoordsDraft, setPlaceCoordsDraft] = useState(null);
+  const [mapSelectedEntryId, setMapSelectedEntryId] = useState(null);
   const [reminderModalVisible, setReminderModalVisible] = useState(false);
   const [reminderEnabled, setReminderEnabled] = useState(false);
   const [reminderTime, setReminderTime] = useState('20:00');
@@ -397,6 +411,56 @@ export default function App() {
     } finally {
       setSummaryBusy(false);
     }
+  };
+
+  const generateProactiveReflection = async () => {
+    if (chatBusy) return;
+    setChatBusy(true); setChatError('');
+    try {
+      const completedGoals = goals.filter(item => item.done).length;
+      const moodCounts = moodHistory.reduce((counts, item) => { const key = item.mood || 'Non précisée'; counts[key] = (counts[key] || 0) + 1; return counts; }, {});
+      const moodOverview = Object.entries(moodCounts).map(([name, count]) => `${name}: ${count}`).join(', ') || 'Aucune humeur enregistrée';
+      const metrics = `Pages de journal : ${entries.length}. Objectifs terminés : ${completedGoals} sur ${goals.length}. Humeurs enregistrées : ${moodHistory.length} (${moodOverview}). Lettres conservées : ${letters.length}. Souvenirs multimédias : ${entries.reduce((total, item) => total + (item.attachments || []).length, 0)}.`;
+      const authorizedPages = useDiaryContext ? '\n\nExtraits de journal explicitement autorisés :\n' + entries.slice(0, 5).map(item => `${item.date || ''} — ${item.title || 'Souvenir'} : ${(item.text || '').slice(0, 500)}`).join('\n') : '';
+      const model = await getHaniModel(); const chat = model.startChat({ history: [] });
+      const result = await chat.sendMessage('Tu es HANI AI, une assistante personnelle douce et utile. À partir de ces statistiques locales' + (useDiaryContext ? ' et des extraits que la personne a autorisé à partager' : ' uniquement, sans accès au contenu du journal') + ', propose un bilan proactif court : une observation prudente, une petite victoire à reconnaître et une seule action concrète pour la suite. Ne pose aucun diagnostic, ne déduis pas d’émotion certaine et précise les limites des données. Réponds en français, sans Markdown.\n\n' + metrics + authorizedPages);
+      const reply = cleanHaniReply(result.response.text()); if (!reply) throw new Error('Réponse vide');
+      const nextMessages = [...chatMessages, { id: String(Date.now()) + '-proactive', role: 'assistant', text: reply }].slice(-61);
+      setChatMessages(nextMessages); AsyncStorage.setItem('hani_ai_chat_history', JSON.stringify(nextMessages.filter(item => item.id !== 'welcome').slice(-60))).catch(() => {});
+    } catch (error) { setChatError('HANI AI ne peut pas préparer sa réflexion pour le moment. Réessaie avec une connexion disponible.'); }
+    finally { setChatBusy(false); }
+  };
+
+  const exportLifeBook = async () => {
+    if (!entries.length) { Alert.alert('Livre de vie', 'Ajoute au moins une page à ton journal avant de créer ton livre.'); return; }
+    try {
+      const ordered = [...entries].sort((a, b) => parseDiaryDate(a.date) - parseDiaryDate(b.date));
+      const chapters = ordered.map((entry, index) => `<section class=\"chapter\"><div class=\"chapter-no\">SOUVENIR ${index + 1}</div><h2>${escapeHtml(entry.title || 'Mon journal')}</h2><div class=\"date\">${escapeHtml(entry.date || '')}</div><p>${escapeHtml(entry.text || '').replace(/\\n/g, '<br>')}</p>${entry.location?.label ? `<div class=\"place\">Lieu : ${escapeHtml(entry.location.label)}</div>` : ''}<div class=\"media\">${(entry.attachments || []).length ? `${entry.attachments.length} pièce(s) jointe(s) conservée(s) dans l’application` : ''}</div></section>`).join('');
+      const html = `<!doctype html><html lang=\"fr\"><head><meta charset=\"utf-8\"><style>body{font-family:Georgia,serif;color:#513442;padding:34px;line-height:1.65}h1{font-size:34px;color:#7D4059;text-align:center;margin-top:30vh}.subtitle{text-align:center;color:#987080}.chapter{page-break-before:always;margin-top:20px}.chapter-no{font:700 10px Arial;letter-spacing:2px;color:#B36F8C}h2{font-size:25px;color:#7D4059;margin-bottom:4px}.date{font:12px Arial;color:#A98796;margin-bottom:22px}p{font-size:14px;white-space:normal}.place,.media{font:11px Arial;color:#987080;margin-top:20px}footer{position:fixed;bottom:0;text-align:center;width:100%;font:10px Arial;color:#A98796}</style></head><body><h1>Mon livre de vie</h1><p class=\"subtitle\">Mes souvenirs, mes pensées et mon chemin</p>${chapters}<footer>HANI’S DIARY · Mon histoire, page après page</footer></body></html>`;
+      const file = await Print.printToFileAsync({ html, base64: false });
+      if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(file.uri, { mimeType: 'application/pdf', dialogTitle: 'Partager mon livre de vie' });
+      else Alert.alert('PDF créé', `Le fichier a été créé : ${file.uri}`);
+    } catch (error) { Alert.alert('Création impossible', 'HANI’S DIARY n’a pas pu créer le PDF. Vérifie l’espace disponible et réessaie.'); }
+  };
+
+  const renderTimeline = () => {
+    const events = [
+      ...entries.map(item => ({ id: 'entry-' + item.id, date: item.date, title: item.title || 'Page de journal', detail: item.text || 'Souvenir enregistré', icon: '📖', kind: 'Journal' })),
+      ...moodHistory.map(item => ({ id: 'mood-' + item.id, date: item.date, title: `Humeur : ${item.mood || 'Notée'}`, detail: 'Un moment où tu as pris le temps d’écouter ton ressenti.', icon: item.emoji || '💗', kind: 'Humeur' })),
+      ...goals.map(item => ({ id: 'goal-' + item.id, date: item.date, title: item.text, detail: item.done ? 'Objectif accompli' : 'Objectif en cours', icon: item.done ? '🏆' : '🌱', kind: 'Objectif' })),
+      ...letters.map(item => ({ id: 'letter-' + item.id, date: item.date, title: item.title || 'Lettre', detail: item.text || 'Lettre conservée', icon: '💌', kind: 'Lettre' }))
+    ].sort((a, b) => parseDiaryDate(b.date) - parseDiaryDate(a.date));
+    return <View style={styles.page}><Header subtitle=\"Les étapes de ton histoire, dans l’ordre du temps.\" /><ScrollView contentContainerStyle={styles.content}><View style={styles.welcome}><Text style={styles.welcomeTitle}>La chronologie de ta vie</Text><Text style={styles.body}>Tes pages, tes humeurs, tes objectifs et tes lettres réunis en un seul fil. Les événements restent privés sur cet appareil.</Text></View><Text style={styles.sectionTitle}>{events.length} moment(s) conservé(s)</Text>{events.length ? events.map(event => <View key={event.id} style={styles.timelineCard}><View style={styles.timelineRail}><Text style={styles.timelineIcon}>{event.icon}</Text><View style={styles.timelineLine} /></View><View style={{flex:1}}><Text style={styles.category}>{event.kind.toUpperCase()} · {event.date || 'Date inconnue'}</Text><Text style={styles.cardTitle}>{event.title}</Text><Text style={styles.body} numberOfLines={4}>{event.detail}</Text></View></View>) : <Text style={styles.empty}>Tes moments importants apparaîtront ici au fil de tes pages, humeurs et objectifs.</Text>}</ScrollView></View>;
+  };
+
+  const renderLifeBook = () => <View style={styles.page}><Header subtitle=\"Un livre illustré à partir de tes pages de journal.\" /><ScrollView contentContainerStyle={styles.content}><View style={styles.welcome}><Text style={styles.welcomeTitle}>Mon livre de vie 📚</Text><Text style={styles.body}>Rassemble tes écrits dans un PDF organisé du plus ancien au plus récent. Les photos et vidéos restent dans la galerie de l’application ; le PDF indique les pièces jointes associées.</Text></View><View style={styles.dashboardPanel}><Text style={styles.dashboardNumber}>{entries.length}</Text><Text style={styles.dashboardLabel}>Pages qui composeront ton livre</Text><Text style={styles.dashboardHint}>Les textes, dates et lieux associés seront inclus.</Text></View><Pressable style={styles.primaryButton} onPress={exportLifeBook}><Text style={styles.primaryText}>Créer et partager mon livre PDF</Text></Pressable></ScrollView></View>;
+
+  const renderMemoryMap = () => {
+    const located = entries.filter(item => Number.isFinite(item.location?.latitude) && Number.isFinite(item.location?.longitude));
+    const first = located[0]?.location;
+    const region = first ? { latitude: first.latitude, longitude: first.longitude, latitudeDelta: 8, longitudeDelta: 8 } : { latitude: 17.57, longitude: -3.99, latitudeDelta: 12, longitudeDelta: 12 };
+    const selected = entries.find(item => item.id === mapSelectedEntryId);
+    return <View style={styles.page}><Header subtitle=\"Les lieux associés à tes souvenirs.\" /><ScrollView contentContainerStyle={styles.content}><View style={styles.welcome}><Text style={styles.welcomeTitle}>La carte de mes souvenirs 🗺️</Text><Text style={styles.body}>Ajoute un lieu à une page de journal. Seules les positions que tu choisis d’enregistrer apparaîtront ici.</Text></View>{located.length > 0 ? <MapView style={styles.memoryMap} initialRegion={region} mapType=\"none\"><UrlTile urlTemplate=\"https://tile.openstreetmap.org/{z}/{x}/{y}.png\" maximumZ={19} />{located.map(item => <Marker key={item.id} coordinate={{ latitude: item.location.latitude, longitude: item.location.longitude }} title={item.title || 'Souvenir'} description={item.location.label} onPress={() => setMapSelectedEntryId(item.id)} />)}</MapView> : <Text style={styles.empty}>Aucun souvenir géolocalisé pour le moment. Dans le Journal, ajoute un lieu ou utilise le bouton « Ma position actuelle ».</Text>}{selected && <View style={styles.entryCard}><Text style={styles.category}>SOUVENIR SÉLECTIONNÉ</Text><Text style={styles.cardTitle}>{selected.title || 'Souvenir'}</Text><Text style={styles.body}>{selected.location?.label}</Text><Text style={styles.entryDate}>{selected.date}</Text></View>}<Text style={styles.sectionTitle}>Lieux enregistrés ({entries.filter(item => item.location?.label).length})</Text>{entries.filter(item => item.location?.label).map(item => <Pressable key={item.id} style={styles.storyCard} onPress={() => setMapSelectedEntryId(item.id)}><Text style={styles.quickIcon}>📍</Text><View style={{flex:1}}><Text style={styles.cardTitle}>{item.title || 'Souvenir'}</Text><Text style={styles.body}>{item.location.label}</Text><Text style={styles.entryDate}>{item.date}</Text></View></Pressable>)}</ScrollView></View>;
   };
 
   const saveHaniMemory = async () => {
@@ -1007,19 +1071,38 @@ export default function App() {
     }}
   ]);
 
+  const captureCurrentPlace = async () => {
+    try {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (permission.status !== 'granted') { Alert.alert('Localisation non autorisée', 'Tu peux saisir un lieu manuellement ou autoriser la localisation lorsque tu souhaites enregistrer ta position.'); return; }
+      const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      const coords = { latitude: position.coords.latitude, longitude: position.coords.longitude };
+      setPlaceCoordsDraft(coords);
+      try {
+        const places = await Location.reverseGeocodeAsync(coords);
+        const place = places?.[0];
+        const label = [place?.name, place?.district, place?.city, place?.region, place?.country].filter(Boolean).filter((value, index, all) => all.indexOf(value) === index).join(', ');
+        setPlaceDraft(label || `${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`);
+      } catch (error) { setPlaceDraft(`${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`); }
+      Alert.alert('Lieu ajouté', 'La position est associée à ce souvenir et reste enregistrée sur ton téléphone.');
+    } catch (error) { Alert.alert('Localisation indisponible', 'Impossible de récupérer ta position. Vérifie le GPS et réessaie.'); }
+  };
+
   const saveEntry = async () => {
     if (!draft.trim() && entryAttachments.length === 0) {
       Alert.alert('Petit rappel', 'Écris quelques mots ou ajoute une photo, une vidéo ou une note vocale.');
       return;
     }
     const next = editingEntry
-      ? entries.map(item => item.id === editingEntry.id ? { ...item, title: title.trim() || 'Mon journal', text: draft.trim(), attachments: entryAttachments } : item)
-      : [{ id: String(Date.now()), title: title.trim() || 'Mon journal', text: draft.trim(), attachments: entryAttachments, date: new Date().toLocaleDateString('fr-FR') }, ...entries];
+      ? entries.map(item => item.id === editingEntry.id ? { ...item, title: title.trim() || 'Mon journal', text: draft.trim(), attachments: entryAttachments, location: placeDraft.trim() ? { label: placeDraft.trim(), ...(placeCoordsDraft || {}) } : null } : item)
+      : [{ id: String(Date.now()), title: title.trim() || 'Mon journal', text: draft.trim(), attachments: entryAttachments, date: new Date().toLocaleDateString('fr-FR'), location: placeDraft.trim() ? { label: placeDraft.trim(), ...(placeCoordsDraft || {}) } : null }, ...entries];
     setEntries(next);
     await AsyncStorage.setItem('hanis_diary_entries', JSON.stringify(next));
     setDraft('');
     setTitle('');
     setEntryAttachments([]);
+    setPlaceDraft('');
+    setPlaceCoordsDraft(null);
     setEditingEntry(null);
     Alert.alert(editingEntry ? 'Modifications enregistrées' : 'Enregistré', editingEntry ? 'Ta page a été mise à jour sur ce téléphone.' : 'Ton souvenir est conservé sur ce téléphone.');
   };
@@ -1029,6 +1112,8 @@ export default function App() {
     setTitle(item.title || '');
     setDraft(item.text || '');
     setEntryAttachments(Array.isArray(item.attachments) ? item.attachments : []);
+    setPlaceDraft(item.location?.label || '');
+    setPlaceCoordsDraft(Number.isFinite(item.location?.latitude) && Number.isFinite(item.location?.longitude) ? { latitude: item.location.latitude, longitude: item.location.longitude } : null);
   };
 
   const cancelEntryEdit = () => {
@@ -1036,6 +1121,8 @@ export default function App() {
     setTitle('');
     setDraft('');
     setEntryAttachments([]);
+    setPlaceDraft('');
+    setPlaceCoordsDraft(null);
   };
 
   const addGoal = async () => {
@@ -1126,6 +1213,12 @@ export default function App() {
         <Image source={require("./assets/motivation.png")} style={styles.featurePhoto} /><View style={{flex:1}}><Text style={styles.cardTitle}>Une dose de motivation</Text><Text style={styles.body}>Découvre 30 histoires pour nourrir ton courage et ton espoir.</Text></View><Text style={styles.arrow}>›</Text>
       </Pressable>
       <Pressable style={[styles.featureCard, {marginTop:12}]} onPress={() => navigateTo('HANI AI')}><Image source={require('./assets/hani-avatar.jpg')} style={[styles.featureIcon, {width:42,height:42,borderRadius:21}]} /><View style={{flex:1}}><Text style={styles.cardTitle}>Discuter avec HANI AI</Text><Text style={styles.body}>Ton assistante personnelle est à portée de main.</Text></View><Text style={styles.arrow}>›</Text></Pressable>
+      <Text style={styles.sectionTitle}>Explorer ton histoire</Text>
+      <View style={styles.quickGrid}>
+        <Pressable style={styles.quick} onPress={() => navigateTo('Chronologie')}><Text style={styles.quickIcon}>🕰️</Text><Text style={styles.quickText}>Chronologie de ma vie</Text></Pressable>
+        <Pressable style={styles.quick} onPress={() => navigateTo('Livre de vie')}><Text style={styles.quickIcon}>📚</Text><Text style={styles.quickText}>Mon livre de vie PDF</Text></Pressable>
+        <Pressable style={styles.quick} onPress={() => navigateTo('Carte des souvenirs')}><Text style={styles.quickIcon}>🗺️</Text><Text style={styles.quickText}>Carte de mes souvenirs</Text></Pressable>
+      </View>
       <Text style={styles.sectionTitle}>Ton espace personnel</Text>
       <View style={styles.quickGrid}>
         {['Journal','Humeur','Mes rêves','Lettres'].map((name) => { const photos = {'Journal':require('./assets/journal.png'),'Humeur':require('./assets/humeur.png'),'Mes rêves':require('./assets/reves.png'),'Lettres':require('./assets/lettres.png')}; return <Pressable key={name} style={styles.quick} onPress={() => navigateTo(name)}><Image source={photos[name]} style={styles.quickPhoto} /><Text style={styles.quickText}>{name}</Text></Pressable>; })}
@@ -1149,6 +1242,10 @@ export default function App() {
       >
 
       <Text style={styles.sectionTitle}>{editingEntry ? 'Modifier ma page' : 'Nouvelle page'}</Text>
+      <Text style={styles.reminderLabel}>LIEU DE CE SOUVENIR (FACULTATIF)</Text>
+      <TextInput value={placeDraft} onChangeText={value => { setPlaceDraft(value); if (placeCoordsDraft) setPlaceCoordsDraft(null); }} placeholder=\"Ex. Gao, maison familiale, école…\" placeholderTextColor=\"#A98796\" style={styles.input} accessibilityLabel=\"Lieu associé au souvenir\" />
+      <Pressable style={styles.mediaActionButton} onPress={captureCurrentPlace}><Text style={styles.mediaActionText}>📍 Ma position actuelle</Text></Pressable>
+      {placeCoordsDraft && <Text style={styles.recordingHint}>Position GPS associée à ce souvenir.</Text>}
       <TextInput value={title} onChangeText={setTitle} placeholder="Donne un titre à ta journée..." placeholderTextColor="#A98796" style={styles.input} />
       <TextInput value={draft} onChangeText={setDraft} placeholder="Raconte ta journée, tes pensées, tes petites victoires..." placeholderTextColor="#A98796" multiline textAlignVertical="top" style={[styles.input, styles.textArea]} />
       <View style={styles.mediaActions}>
@@ -1302,6 +1399,7 @@ export default function App() {
         <Pressable style={styles.memoryButton} onPress={generatePersonalSummary} disabled={summaryBusy}>
           <Text style={styles.memoryButtonText}>{summaryBusy ? 'Bilan…' : 'Bilan'}</Text>
         </Pressable>
+        <Pressable style={styles.memoryButton} onPress={generateProactiveReflection} disabled={chatBusy}><Text style={styles.memoryButtonText}>✨ Conseil HANI</Text></Pressable>
         <Pressable style={styles.memoryButton} onPress={() => { setMemoryDraft(haniMemory); setMemoryModalVisible(true); }}>
           <Text style={styles.memoryButtonText}>🧠 Mémoire</Text>
         </Pressable>
@@ -1379,7 +1477,7 @@ export default function App() {
       </Modal>
     </KeyboardAvoidingView>
   );
-  const screens = {'Accueil':renderHome, 'Journal':renderJournal, 'Galerie':renderGallery, 'Motivation':renderMotivation, 'Humeur':renderMood, 'Mes rêves':renderDreams, 'Lettres':renderLetters, 'HANI AI':renderHaniAI};
+  const screens = {'Accueil':renderHome, 'Journal':renderJournal, 'Galerie':renderGallery, 'Chronologie':renderTimeline, 'Livre de vie':renderLifeBook, 'Carte des souvenirs':renderMemoryMap, 'Motivation':renderMotivation, 'Humeur':renderMood, 'Mes rêves':renderDreams, 'Lettres':renderLetters, 'HANI AI':renderHaniAI};
 
   if (launchVisible) {
     return (
@@ -1474,6 +1572,9 @@ export default function App() {
                 </Pressable>
               ))}
               <Pressable style={styles.drawerItem} onPress={() => navigateTo('Galerie')}><Text style={styles.drawerIcon}>🖼️</Text><Text style={styles.drawerLabel}>Galerie des souvenirs</Text><Text style={styles.drawerArrow}>›</Text></Pressable>
+              <Pressable style={styles.drawerItem} onPress={() => navigateTo('Chronologie')}><Text style={styles.drawerIcon}>🕰️</Text><Text style={styles.drawerLabel}>Chronologie de ma vie</Text><Text style={styles.drawerArrow}>›</Text></Pressable>
+              <Pressable style={styles.drawerItem} onPress={() => navigateTo('Livre de vie')}><Text style={styles.drawerIcon}>📚</Text><Text style={styles.drawerLabel}>Mon livre de vie PDF</Text><Text style={styles.drawerArrow}>›</Text></Pressable>
+              <Pressable style={styles.drawerItem} onPress={() => navigateTo('Carte des souvenirs')}><Text style={styles.drawerIcon}>🗺️</Text><Text style={styles.drawerLabel}>Carte de mes souvenirs</Text><Text style={styles.drawerArrow}>›</Text></Pressable>
               <Text style={styles.drawerSectionTitle}>TON ESPACE PERSONNEL</Text>
               <Pressable style={styles.drawerAction} onPress={openPrivateVault}><Text style={styles.drawerActionIcon}>🔐</Text><Text style={styles.drawerActionText}>Coffre-fort privé</Text><Text style={styles.drawerActionCount}>{vaultItems.length}</Text></Pressable>
               <Pressable style={styles.drawerAction} onPress={() => { setDrawerVisible(false); setAppearanceModalVisible(true); }}>
@@ -1628,6 +1729,7 @@ const styles = StyleSheet.create({
   mediaActions:{flexDirection:'row',flexWrap:'wrap',gap:9,marginBottom:12},mediaActionButton:{backgroundColor:'#F7DCE7',borderRadius:13,paddingVertical:12,paddingHorizontal:14,borderWidth:1,borderColor:'#EED5E0'},mediaActionRecording:{backgroundColor:'#F4B7C9',borderColor:'#C85C7D'},mediaActionText:{fontSize:12,fontWeight:'800',color:'#7D4059'},recordingHint:{fontSize:11,color:'#B42345',marginBottom:12,fontWeight:'700'},attachmentDraftList:{backgroundColor:'#FFFFFF',borderRadius:14,padding:12,marginBottom:12,borderWidth:1,borderColor:'#F2DFE7'},attachmentHeading:{fontSize:12,fontWeight:'900',color:'#7D4059',marginBottom:7},attachmentDraftRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingVertical:6},attachmentDraftText:{fontSize:11,color:'#806675',flex:1},attachmentRemove:{fontSize:11,color:'#B42345',fontWeight:'800',padding:5},savedMediaBlock:{marginTop:12},savedJournalImage:{width:'100%',height:220,borderRadius:14,backgroundColor:'#F7DCE7'},savedVideo:{width:'100%',height:220,borderRadius:14,overflow:'hidden',backgroundColor:'#24131D'},savedVideoPlayer:{width:'100%',height:220},savedAudioButton:{alignSelf:'flex-start',backgroundColor:'#FBEAF1',borderRadius:13,paddingVertical:11,paddingHorizontal:14},savedAudioText:{fontSize:12,fontWeight:'800',color:'#7D4059'},input:{backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#EED5E0',borderRadius:15,padding:15,color:'#593A49',fontSize:14,marginBottom:12},textArea:{minHeight:155},entryEditButton:{alignSelf:'flex-start',marginTop:12,paddingVertical:9,paddingHorizontal:12,borderRadius:12,backgroundColor:'#F7DCE7'},entryEditText:{color:'#7D4059',fontWeight:'800',fontSize:12},entryCancelButton:{alignSelf:'center',padding:10},empty:{color:'#987080',fontSize:13,lineHeight:21,backgroundColor:'#FFFFFF',padding:18,borderRadius:16,marginTop:8},entryCard:{backgroundColor:'#FFFFFF',padding:17,borderRadius:17,marginBottom:12,borderWidth:1,borderColor:'#F2DFE7'},entryDate:{fontSize:10,color:'#B17D94',fontWeight:'700',marginBottom:5},
   moodToday:{flexDirection:'row',alignItems:'center',gap:14,backgroundColor:'#F7DCE7',padding:17,borderRadius:17},moodTodayEmoji:{fontSize:34},moodTodayText:{fontSize:16,fontWeight:'800',color:'#7D4059'},moodHistoryCard:{flexDirection:'row',alignItems:'center',gap:13,backgroundColor:'#FFFFFF',padding:15,borderRadius:16,marginBottom:9,borderWidth:1,borderColor:'#F2DFE7'},moodHistoryEmoji:{fontSize:27},
   motivationBanner:{backgroundColor:PINK,borderRadius:22,padding:20,marginBottom:18},bannerEmoji:{fontSize:28},bannerTitle:{fontSize:21,fontWeight:'800',color:'#63364A',marginTop:8},count:{fontSize:11,color:'#A27A8B',marginBottom:10,fontWeight:'700'},storyCard:{flexDirection:'row',alignItems:'center',gap:12,backgroundColor:'#FFFFFF',padding:14,borderRadius:17,marginBottom:10,borderWidth:1,borderColor:'#F2DFE7'},storyNumber:{width:42,height:42,borderRadius:14,backgroundColor:PINK,alignItems:'center',justifyContent:'center'},storyNumberText:{fontSize:14,fontWeight:'900',color:DEEP},category:{fontSize:9,fontWeight:'900',letterSpacing:1.2,color:'#B36F8C'},moodGrid:{flexDirection:'row',flexWrap:'wrap',gap:10},moodOption:{width:'31%',backgroundColor:'#FFFFFF',borderRadius:16,padding:13,alignItems:'center',borderWidth:1,borderColor:'#F2DFE7'},moodSelected:{backgroundColor:PINK,borderColor:'#D88EAC'},moodEmoji:{fontSize:27},nav:{flexDirection:'row',justifyContent:'space-around',backgroundColor:'#FFFFFF',paddingTop:10,paddingBottom:9,borderTopWidth:1,borderColor:'#F1DFE7'},navItem:{alignItems:'center',minWidth:55},navIcon:{fontSize:20,color:'#B99AA8'},navLabel:{fontSize:9,color:'#A78A98',marginTop:3},navActive:{color:DEEP,fontWeight:'900'},
+  timelineCard:{flexDirection:'row',gap:12,backgroundColor:'#FFFFFF',padding:14,borderRadius:16,marginBottom:10,borderWidth:1,borderColor:'#F2DFE7'},timelineRail:{width:34,alignItems:'center'},timelineIcon:{fontSize:22},timelineLine:{width:2,flex:1,minHeight:22,backgroundColor:'#EED5E0',marginTop:5},memoryMap:{width:'100%',height:320,borderRadius:18,marginBottom:14,overflow:'hidden'},
   dashboardPanel:{backgroundColor:'#FFFFFF',borderRadius:20,padding:16,marginBottom:16,borderWidth:1,borderColor:'#F2DFE7'},dashboardGrid:{flexDirection:'row',flexWrap:'wrap',gap:10},dashboardMetric:{width:'47%',flexGrow:1,backgroundColor:'#FFF7FA',borderRadius:14,padding:13},dashboardNumber:{fontSize:23,fontWeight:'900',color:DEEP},dashboardLabel:{fontSize:11,color:'#987080',marginTop:3},dashboardProgressTrack:{height:8,borderRadius:8,backgroundColor:'#F2DFE7',overflow:'hidden',marginTop:16},dashboardProgressFill:{height:8,borderRadius:8,backgroundColor:DEEP},dashboardHint:{fontSize:11,color:'#987080',marginTop:8},galleryCard:{backgroundColor:'#FFFFFF',borderRadius:17,padding:13,marginBottom:12,borderWidth:1,borderColor:'#F2DFE7'},galleryImage:{width:'100%',height:190,borderRadius:13,backgroundColor:'#F7DCE7'},galleryAudio:{backgroundColor:'#FBEAF1',borderRadius:14,padding:18,alignItems:'center'},
   goalSummary:{backgroundColor:'#F7DCE7',padding:13,borderRadius:14,marginTop:14},goalSummaryText:{color:'#7D4059',fontWeight:'800',fontSize:12,textAlign:'center'},goalCard:{backgroundColor:'#FFFFFF',padding:15,borderRadius:17,marginBottom:10,borderWidth:1,borderColor:'#F2DFE7'},goalMain:{flexDirection:'row',alignItems:'center',gap:12},goalCheck:{fontSize:25,color:'#7D4059',width:30,textAlign:'center'},goalText:{fontSize:14,lineHeight:21,color:'#63364A',fontWeight:'700',flex:1},goalDone:{textDecorationLine:'line-through',color:'#A98796'},deleteButton:{alignSelf:'flex-end',paddingVertical:8,paddingHorizontal:10,marginTop:5},deleteText:{fontSize:11,color:'#B36F8C',fontWeight:'700'},
   chatScreen:{flex:1,backgroundColor:PALE},chatHeader:{flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:14,paddingTop:48,paddingBottom:10,borderBottomWidth:1,borderColor:'#F1DFE7',backgroundColor:'#FFFFFF'},chatTitle:{fontSize:22,fontWeight:'900',letterSpacing:1,color:DEEP},chatSubtitle:{fontSize:12,color:'#987080',marginTop:4},chatList:{flex:1},chatMessageRow:{flexDirection:'row',alignItems:'flex-end',gap:7},chatMessageRowUser:{justifyContent:'flex-end'},haniAvatar:{width:38,height:38,borderRadius:19,marginBottom:12,borderWidth:2,borderColor:'#E8B5C9'},speakButton:{alignSelf:'flex-start',marginTop:9,paddingVertical:7,paddingHorizontal:10,borderRadius:12,backgroundColor:'#FBEAF1'},speakButtonText:{fontSize:11,fontWeight:'800',color:DEEP},chatContent:{padding:16,paddingBottom:22},chatBubble:{maxWidth:'88%',padding:13,borderRadius:17,marginBottom:10},assistantBubble:{alignSelf:'flex-start',backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#F2DFE7',borderBottomLeftRadius:5},userBubble:{alignSelf:'flex-end',backgroundColor:DEEP,borderBottomRightRadius:5},chatBubbleText:{fontSize:14,lineHeight:21,color:'#634B57',flexShrink:1},userBubbleText:{color:'#FFFFFF'},chatError:{color:'#B42345',fontSize:11,lineHeight:16,paddingHorizontal:15,paddingBottom:7},chatComposer:{flexDirection:'row',alignItems:'flex-end',gap:8,paddingTop:12,paddingHorizontal:12,paddingBottom:Platform.OS === 'android' ? 30 : 12,backgroundColor:'#FFFFFF',borderTopWidth:1,borderColor:'#F1DFE7'},chatInput:{flex:1,maxHeight:110,minHeight:45,backgroundColor:'#FFF7FA',borderWidth:1,borderColor:'#EED5E0',borderRadius:16,paddingHorizontal:13,paddingVertical:11,color:'#593A49',fontSize:14},voiceButton:{width:46,height:46,borderRadius:15,backgroundColor:'#F7DCE7',borderWidth:1,borderColor:'#E8C2D2',alignItems:'center',justifyContent:'center'},voiceButtonActive:{backgroundColor:'#F4B7C9',borderColor:'#C85C7D'},voiceButtonText:{fontSize:20,color:DEEP,fontWeight:'900'},chatSend:{width:46,height:46,borderRadius:15,backgroundColor:DEEP,alignItems:'center',justifyContent:'center'},chatSendText:{fontSize:22,color:'#FFFFFF',fontWeight:'900'},
