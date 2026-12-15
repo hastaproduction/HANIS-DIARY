@@ -131,6 +131,11 @@ export default function App() {
   const [themeChoice, setThemeChoice] = useState('rose');
   const [appearanceModalVisible, setAppearanceModalVisible] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
+  const [vaultModalVisible, setVaultModalVisible] = useState(false);
+  const [vaultUnlocked, setVaultUnlocked] = useState(false);
+  const [vaultPinInput, setVaultPinInput] = useState('');
+  const [vaultDraft, setVaultDraft] = useState('');
+  const [vaultItems, setVaultItems] = useState([]);
   const themePalette = DIARY_THEMES[themeChoice] || DIARY_THEMES.rose;
   const autoLockTimerRef = useRef(null);
   const [goals, setGoals] = useState([]);
@@ -800,14 +805,16 @@ export default function App() {
   useEffect(() => {
     const loadPersonalData = async () => {
       try {
-        const [entryData, goalData, letterData] = await Promise.all([
+        const [entryData, goalData, letterData, vaultData] = await Promise.all([
           AsyncStorage.getItem('hanis_diary_entries'),
           AsyncStorage.getItem('hanis_diary_goals'),
-          AsyncStorage.getItem('hanis_diary_letters')
+          AsyncStorage.getItem('hanis_diary_letters'),
+          AsyncStorage.getItem('hanis_diary_private_notes')
         ]);
         if (entryData) setEntries(JSON.parse(entryData));
         if (goalData) setGoals(JSON.parse(goalData));
         if (letterData) setLetters(JSON.parse(letterData));
+        if (vaultData) setVaultItems(JSON.parse(vaultData));
         const moodData = await AsyncStorage.getItem('hanis_diary_moods');
         if (moodData) {
           const savedMoods = JSON.parse(moodData);
@@ -981,6 +988,25 @@ export default function App() {
     }
   };
 
+  const openPrivateVault = () => {
+    setDrawerVisible(false); setVaultPinInput(''); setVaultDraft(''); setVaultUnlocked(false); setVaultModalVisible(true);
+  };
+  const unlockPrivateVault = () => {
+    if (vaultPinInput === savedPin && /^\\d{4}$/.test(vaultPinInput)) { setVaultUnlocked(true); setVaultPinInput(''); }
+    else { setVaultPinInput(''); Alert.alert('Code incorrect', 'Entre le code PIN de HANI’S DIARY pour ouvrir ton espace privé.'); }
+  };
+  const savePrivateNote = async () => {
+    if (!vaultDraft.trim()) return;
+    const next = [{ id: String(Date.now()), text: vaultDraft.trim(), date: new Date().toLocaleDateString('fr-FR') }, ...vaultItems];
+    try { await AsyncStorage.setItem('hanis_diary_private_notes', JSON.stringify(next)); setVaultItems(next); setVaultDraft(''); Alert.alert('Note conservée', 'Ta note a été ajoutée à ton espace privé.'); }
+    catch (error) { Alert.alert('Enregistrement impossible', 'La note privée n’a pas pu être conservée.'); }
+  };
+  const deletePrivateNote = (id) => Alert.alert('Supprimer cette note ?', 'Cette action est définitive.', [
+    { text: 'Annuler', style: 'cancel' }, { text: 'Supprimer', style: 'destructive', onPress: async () => {
+      const next = vaultItems.filter(item => item.id !== id); await AsyncStorage.setItem('hanis_diary_private_notes', JSON.stringify(next)); setVaultItems(next);
+    }}
+  ]);
+
   const saveEntry = async () => {
     if (!draft.trim() && entryAttachments.length === 0) {
       Alert.alert('Petit rappel', 'Écris quelques mots ou ajoute une photo, une vidéo ou une note vocale.');
@@ -1080,6 +1106,22 @@ export default function App() {
         <View style={styles.stat}><Text style={styles.statNumber}>{entries.length}</Text><Text style={styles.statLabel}>Souvenirs</Text></View>
         <View style={styles.stat}><Text style={styles.statNumber}>30</Text><Text style={styles.statLabel}>Histoires inspirantes</Text></View>
       </View>
+      <View style={styles.dashboardPanel}>
+        <Text style={styles.sectionTitle}>Ton tableau de bord</Text>
+        <View style={styles.dashboardGrid}>
+          <View style={styles.dashboardMetric}><Text style={styles.dashboardNumber}>{entries.length}</Text><Text style={styles.dashboardLabel}>Pages écrites</Text></View>
+          <View style={styles.dashboardMetric}><Text style={styles.dashboardNumber}>{moodHistory.length}</Text><Text style={styles.dashboardLabel}>Humeurs notées</Text></View>
+          <View style={styles.dashboardMetric}><Text style={styles.dashboardNumber}>{goals.filter(item => item.done).length}/{goals.length}</Text><Text style={styles.dashboardLabel}>Rêves réalisés</Text></View>
+          <View style={styles.dashboardMetric}><Text style={styles.dashboardNumber}>{entries.reduce((total, item) => total + (item.attachments || []).length, 0)}</Text><Text style={styles.dashboardLabel}>Médias gardés</Text></View>
+        </View>
+        <View style={styles.dashboardProgressTrack}><View style={[styles.dashboardProgressFill, { width: `${goals.length ? Math.round(goals.filter(item => item.done).length / goals.length * 100) : 0}%` }]} /></View>
+        <Text style={styles.dashboardHint}>{goals.length ? `${Math.round(goals.filter(item => item.done).length / goals.length * 100)} % de tes objectifs accomplis` : 'Ajoute un rêve pour suivre tes progrès.'}</Text>
+        <Text style={styles.dashboardHint}>Dernier souvenir : {entries[0]?.date || 'Pas encore de page écrite'}</Text>
+      </View>
+      <View style={styles.quickGrid}>
+        <Pressable style={styles.quick} onPress={() => navigateTo('Galerie')}><Text style={styles.quickIcon}>🖼️</Text><Text style={styles.quickText}>Galerie des souvenirs</Text></Pressable>
+        <Pressable style={styles.quick} onPress={openPrivateVault}><Text style={styles.quickIcon}>🔐</Text><Text style={styles.quickText}>Coffre-fort privé</Text></Pressable>
+      </View>
       <Pressable style={styles.featureCard} onPress={() => navigateTo('Motivation')}>
         <Image source={require("./assets/motivation.png")} style={styles.featurePhoto} /><View style={{flex:1}}><Text style={styles.cardTitle}>Une dose de motivation</Text><Text style={styles.body}>Découvre 30 histoires pour nourrir ton courage et ton espoir.</Text></View><Text style={styles.arrow}>›</Text>
       </Pressable>
@@ -1129,6 +1171,18 @@ export default function App() {
     </ScrollView>
     </KeyboardAvoidingView>
   );
+
+  const renderGallery = () => {
+    const mediaItems = entries.flatMap(entry => (entry.attachments || []).map(media => ({ ...media, entryTitle: entry.title || 'Souvenir', entryDate: entry.date || '' })));
+    return <View style={styles.page}><Header subtitle="Tes photos, vidéos et notes vocales réunies." /><ScrollView contentContainerStyle={styles.content}>
+      <View style={styles.welcome}><Text style={styles.welcomeTitle}>Ta galerie de souvenirs 🖼️</Text><Text style={styles.body}>Retrouve ici les médias associés à tes pages de journal. Ils restent enregistrés sur cet appareil.</Text></View>
+      <Text style={styles.sectionTitle}>{mediaItems.length} souvenir(s) multimédia(s)</Text>
+      {mediaItems.length === 0 ? <Text style={styles.empty}>Aucune photo, vidéo ou note vocale pour le moment. Ajoute un média à une page de ton journal pour le retrouver ici.</Text> : mediaItems.map((item, index) => <View key={`${item.id || index}-${index}`} style={styles.galleryCard}>
+        {item.type === 'image' ? <Image source={{ uri: item.uri }} style={styles.galleryImage} resizeMode="cover" /> : item.type === 'video' ? <View style={styles.savedVideo}><Video source={{ uri: item.uri }} style={styles.savedVideoPlayer} useNativeControls resizeMode={ResizeMode.CONTAIN} /></View> : <Pressable style={styles.galleryAudio} onPress={() => toggleJournalAudio(item)}><Text style={styles.savedAudioText}>{playingAudioId === item.id ? 'Ⅱ Pause' : '▶ Écouter la note vocale'}</Text></Pressable>}
+        <Text style={styles.cardTitle}>{item.entryTitle}</Text><Text style={styles.entryDate}>{item.entryDate} · {item.type === 'image' ? 'Photo' : item.type === 'video' ? 'Vidéo' : 'Audio'}</Text>
+      </View>)}
+    </ScrollView></View>;
+  };
 
   const renderMotivation = () => (
     <View style={styles.page}>
@@ -1325,7 +1379,7 @@ export default function App() {
       </Modal>
     </KeyboardAvoidingView>
   );
-  const screens = {'Accueil':renderHome, 'Journal':renderJournal, 'Motivation':renderMotivation, 'Humeur':renderMood, 'Mes rêves':renderDreams, 'Lettres':renderLetters, 'HANI AI':renderHaniAI};
+  const screens = {'Accueil':renderHome, 'Journal':renderJournal, 'Galerie':renderGallery, 'Motivation':renderMotivation, 'Humeur':renderMood, 'Mes rêves':renderDreams, 'Lettres':renderLetters, 'HANI AI':renderHaniAI};
 
   if (launchVisible) {
     return (
@@ -1419,7 +1473,9 @@ export default function App() {
                   <Text style={styles.drawerArrow}>›</Text>
                 </Pressable>
               ))}
+              <Pressable style={styles.drawerItem} onPress={() => navigateTo('Galerie')}><Text style={styles.drawerIcon}>🖼️</Text><Text style={styles.drawerLabel}>Galerie des souvenirs</Text><Text style={styles.drawerArrow}>›</Text></Pressable>
               <Text style={styles.drawerSectionTitle}>TON ESPACE PERSONNEL</Text>
+              <Pressable style={styles.drawerAction} onPress={openPrivateVault}><Text style={styles.drawerActionIcon}>🔐</Text><Text style={styles.drawerActionText}>Coffre-fort privé</Text><Text style={styles.drawerActionCount}>{vaultItems.length}</Text></Pressable>
               <Pressable style={styles.drawerAction} onPress={() => { setDrawerVisible(false); setAppearanceModalVisible(true); }}>
                 <Text style={styles.drawerActionIcon}>◐</Text><Text style={styles.drawerActionText}>Personnaliser l’apparence</Text><Text style={styles.drawerActionCount}>{themePalette.label}</Text>
               </Pressable>
@@ -1486,6 +1542,21 @@ export default function App() {
             ))}
           </View>
         </View>
+      </Modal>
+      <Modal visible={vaultModalVisible} animationType="slide" transparent onRequestClose={() => { setVaultModalVisible(false); setVaultUnlocked(false); }}>
+        <View style={styles.modalBackdrop}><View style={styles.memorySheet}>
+          <Pressable style={styles.close} onPress={() => { setVaultModalVisible(false); setVaultUnlocked(false); }}><Text style={styles.closeText}>Fermer ✕</Text></Pressable>
+          <Text style={styles.storyTitle}>Coffre-fort privé 🔐</Text>
+          {!vaultUnlocked ? <><Text style={styles.body}>Confirme ton code PIN HANI’S DIARY pour ouvrir cet espace.</Text>
+            <TextInput value={vaultPinInput} onChangeText={value => setVaultPinInput(value.replace(/[^0-9]/g, '').slice(0, 4))} keyboardType="number-pad" secureTextEntry maxLength={4} placeholder="••••" placeholderTextColor="#C49AAA" style={styles.pinInput} />
+            <Pressable style={styles.primaryButton} onPress={unlockPrivateVault}><Text style={styles.primaryText}>Déverrouiller</Text></Pressable></> : <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.memorySheetContent}>
+            <Text style={styles.body}>Espace séparé pour tes notes personnelles, protégé par le PIN de l’application. Les notes restent stockées localement sur ce téléphone.</Text>
+            <TextInput value={vaultDraft} onChangeText={setVaultDraft} multiline textAlignVertical="top" placeholder="Écris une note à garder à part…" placeholderTextColor="#A98796" style={[styles.input, styles.memoryInput]} />
+            <Pressable style={styles.primaryButton} onPress={savePrivateNote}><Text style={styles.primaryText}>Conserver cette note</Text></Pressable>
+            <Text style={styles.sectionTitle}>Mes notes privées ({vaultItems.length})</Text>
+            {vaultItems.length === 0 ? <Text style={styles.empty}>Aucune note privée pour le moment.</Text> : vaultItems.map(item => <View key={item.id} style={styles.entryCard}><Text style={styles.entryDate}>{item.date}</Text><Text style={styles.body}>{item.text}</Text><Pressable style={styles.deleteButton} onPress={() => deletePrivateNote(item.id)}><Text style={styles.deleteText}>Supprimer</Text></Pressable></View>)}
+          </ScrollView>}
+        </View></View>
       </Modal>
       <Modal visible={reminderModalVisible} animationType="slide" transparent onRequestClose={() => setReminderModalVisible(false)}>
         <View style={styles.modalBackdrop}>
@@ -1557,6 +1628,7 @@ const styles = StyleSheet.create({
   mediaActions:{flexDirection:'row',flexWrap:'wrap',gap:9,marginBottom:12},mediaActionButton:{backgroundColor:'#F7DCE7',borderRadius:13,paddingVertical:12,paddingHorizontal:14,borderWidth:1,borderColor:'#EED5E0'},mediaActionRecording:{backgroundColor:'#F4B7C9',borderColor:'#C85C7D'},mediaActionText:{fontSize:12,fontWeight:'800',color:'#7D4059'},recordingHint:{fontSize:11,color:'#B42345',marginBottom:12,fontWeight:'700'},attachmentDraftList:{backgroundColor:'#FFFFFF',borderRadius:14,padding:12,marginBottom:12,borderWidth:1,borderColor:'#F2DFE7'},attachmentHeading:{fontSize:12,fontWeight:'900',color:'#7D4059',marginBottom:7},attachmentDraftRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingVertical:6},attachmentDraftText:{fontSize:11,color:'#806675',flex:1},attachmentRemove:{fontSize:11,color:'#B42345',fontWeight:'800',padding:5},savedMediaBlock:{marginTop:12},savedJournalImage:{width:'100%',height:220,borderRadius:14,backgroundColor:'#F7DCE7'},savedVideo:{width:'100%',height:220,borderRadius:14,overflow:'hidden',backgroundColor:'#24131D'},savedVideoPlayer:{width:'100%',height:220},savedAudioButton:{alignSelf:'flex-start',backgroundColor:'#FBEAF1',borderRadius:13,paddingVertical:11,paddingHorizontal:14},savedAudioText:{fontSize:12,fontWeight:'800',color:'#7D4059'},input:{backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#EED5E0',borderRadius:15,padding:15,color:'#593A49',fontSize:14,marginBottom:12},textArea:{minHeight:155},entryEditButton:{alignSelf:'flex-start',marginTop:12,paddingVertical:9,paddingHorizontal:12,borderRadius:12,backgroundColor:'#F7DCE7'},entryEditText:{color:'#7D4059',fontWeight:'800',fontSize:12},entryCancelButton:{alignSelf:'center',padding:10},empty:{color:'#987080',fontSize:13,lineHeight:21,backgroundColor:'#FFFFFF',padding:18,borderRadius:16,marginTop:8},entryCard:{backgroundColor:'#FFFFFF',padding:17,borderRadius:17,marginBottom:12,borderWidth:1,borderColor:'#F2DFE7'},entryDate:{fontSize:10,color:'#B17D94',fontWeight:'700',marginBottom:5},
   moodToday:{flexDirection:'row',alignItems:'center',gap:14,backgroundColor:'#F7DCE7',padding:17,borderRadius:17},moodTodayEmoji:{fontSize:34},moodTodayText:{fontSize:16,fontWeight:'800',color:'#7D4059'},moodHistoryCard:{flexDirection:'row',alignItems:'center',gap:13,backgroundColor:'#FFFFFF',padding:15,borderRadius:16,marginBottom:9,borderWidth:1,borderColor:'#F2DFE7'},moodHistoryEmoji:{fontSize:27},
   motivationBanner:{backgroundColor:PINK,borderRadius:22,padding:20,marginBottom:18},bannerEmoji:{fontSize:28},bannerTitle:{fontSize:21,fontWeight:'800',color:'#63364A',marginTop:8},count:{fontSize:11,color:'#A27A8B',marginBottom:10,fontWeight:'700'},storyCard:{flexDirection:'row',alignItems:'center',gap:12,backgroundColor:'#FFFFFF',padding:14,borderRadius:17,marginBottom:10,borderWidth:1,borderColor:'#F2DFE7'},storyNumber:{width:42,height:42,borderRadius:14,backgroundColor:PINK,alignItems:'center',justifyContent:'center'},storyNumberText:{fontSize:14,fontWeight:'900',color:DEEP},category:{fontSize:9,fontWeight:'900',letterSpacing:1.2,color:'#B36F8C'},moodGrid:{flexDirection:'row',flexWrap:'wrap',gap:10},moodOption:{width:'31%',backgroundColor:'#FFFFFF',borderRadius:16,padding:13,alignItems:'center',borderWidth:1,borderColor:'#F2DFE7'},moodSelected:{backgroundColor:PINK,borderColor:'#D88EAC'},moodEmoji:{fontSize:27},nav:{flexDirection:'row',justifyContent:'space-around',backgroundColor:'#FFFFFF',paddingTop:10,paddingBottom:9,borderTopWidth:1,borderColor:'#F1DFE7'},navItem:{alignItems:'center',minWidth:55},navIcon:{fontSize:20,color:'#B99AA8'},navLabel:{fontSize:9,color:'#A78A98',marginTop:3},navActive:{color:DEEP,fontWeight:'900'},
+  dashboardPanel:{backgroundColor:'#FFFFFF',borderRadius:20,padding:16,marginBottom:16,borderWidth:1,borderColor:'#F2DFE7'},dashboardGrid:{flexDirection:'row',flexWrap:'wrap',gap:10},dashboardMetric:{width:'47%',flexGrow:1,backgroundColor:'#FFF7FA',borderRadius:14,padding:13},dashboardNumber:{fontSize:23,fontWeight:'900',color:DEEP},dashboardLabel:{fontSize:11,color:'#987080',marginTop:3},dashboardProgressTrack:{height:8,borderRadius:8,backgroundColor:'#F2DFE7',overflow:'hidden',marginTop:16},dashboardProgressFill:{height:8,borderRadius:8,backgroundColor:DEEP},dashboardHint:{fontSize:11,color:'#987080',marginTop:8},galleryCard:{backgroundColor:'#FFFFFF',borderRadius:17,padding:13,marginBottom:12,borderWidth:1,borderColor:'#F2DFE7'},galleryImage:{width:'100%',height:190,borderRadius:13,backgroundColor:'#F7DCE7'},galleryAudio:{backgroundColor:'#FBEAF1',borderRadius:14,padding:18,alignItems:'center'},
   goalSummary:{backgroundColor:'#F7DCE7',padding:13,borderRadius:14,marginTop:14},goalSummaryText:{color:'#7D4059',fontWeight:'800',fontSize:12,textAlign:'center'},goalCard:{backgroundColor:'#FFFFFF',padding:15,borderRadius:17,marginBottom:10,borderWidth:1,borderColor:'#F2DFE7'},goalMain:{flexDirection:'row',alignItems:'center',gap:12},goalCheck:{fontSize:25,color:'#7D4059',width:30,textAlign:'center'},goalText:{fontSize:14,lineHeight:21,color:'#63364A',fontWeight:'700',flex:1},goalDone:{textDecorationLine:'line-through',color:'#A98796'},deleteButton:{alignSelf:'flex-end',paddingVertical:8,paddingHorizontal:10,marginTop:5},deleteText:{fontSize:11,color:'#B36F8C',fontWeight:'700'},
   chatScreen:{flex:1,backgroundColor:PALE},chatHeader:{flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:14,paddingTop:48,paddingBottom:10,borderBottomWidth:1,borderColor:'#F1DFE7',backgroundColor:'#FFFFFF'},chatTitle:{fontSize:22,fontWeight:'900',letterSpacing:1,color:DEEP},chatSubtitle:{fontSize:12,color:'#987080',marginTop:4},chatList:{flex:1},chatMessageRow:{flexDirection:'row',alignItems:'flex-end',gap:7},chatMessageRowUser:{justifyContent:'flex-end'},haniAvatar:{width:38,height:38,borderRadius:19,marginBottom:12,borderWidth:2,borderColor:'#E8B5C9'},speakButton:{alignSelf:'flex-start',marginTop:9,paddingVertical:7,paddingHorizontal:10,borderRadius:12,backgroundColor:'#FBEAF1'},speakButtonText:{fontSize:11,fontWeight:'800',color:DEEP},chatContent:{padding:16,paddingBottom:22},chatBubble:{maxWidth:'88%',padding:13,borderRadius:17,marginBottom:10},assistantBubble:{alignSelf:'flex-start',backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#F2DFE7',borderBottomLeftRadius:5},userBubble:{alignSelf:'flex-end',backgroundColor:DEEP,borderBottomRightRadius:5},chatBubbleText:{fontSize:14,lineHeight:21,color:'#634B57',flexShrink:1},userBubbleText:{color:'#FFFFFF'},chatError:{color:'#B42345',fontSize:11,lineHeight:16,paddingHorizontal:15,paddingBottom:7},chatComposer:{flexDirection:'row',alignItems:'flex-end',gap:8,paddingTop:12,paddingHorizontal:12,paddingBottom:Platform.OS === 'android' ? 30 : 12,backgroundColor:'#FFFFFF',borderTopWidth:1,borderColor:'#F1DFE7'},chatInput:{flex:1,maxHeight:110,minHeight:45,backgroundColor:'#FFF7FA',borderWidth:1,borderColor:'#EED5E0',borderRadius:16,paddingHorizontal:13,paddingVertical:11,color:'#593A49',fontSize:14},voiceButton:{width:46,height:46,borderRadius:15,backgroundColor:'#F7DCE7',borderWidth:1,borderColor:'#E8C2D2',alignItems:'center',justifyContent:'center'},voiceButtonActive:{backgroundColor:'#F4B7C9',borderColor:'#C85C7D'},voiceButtonText:{fontSize:20,color:DEEP,fontWeight:'900'},chatSend:{width:46,height:46,borderRadius:15,backgroundColor:DEEP,alignItems:'center',justifyContent:'center'},chatSendText:{fontSize:22,color:'#FFFFFF',fontWeight:'900'},
   drawerBackdrop:{flex:1,flexDirection:'row',backgroundColor:'transparent'},drawerScrimLayer:{...StyleSheet.absoluteFillObject,backgroundColor:'rgba(50,20,35,0.48)'},drawerScrim:{...StyleSheet.absoluteFillObject},drawerPanel:{width:'82%',maxWidth:320,height:'100%',backgroundColor:PALE,paddingTop:38,paddingHorizontal:18,paddingBottom:18,borderTopRightRadius:24,borderBottomRightRadius:24,elevation:18,shadowColor:'#51243A',shadowOffset:{width:8,height:0},shadowOpacity:0.22,shadowRadius:18},drawerHeader:{backgroundColor:PINK,borderRadius:20,padding:18,marginBottom:18},drawerFlower:{fontSize:32,color:'#D88EAC'},drawerBrand:{fontSize:19,fontWeight:'900',letterSpacing:1,color:DEEP,marginTop:6},drawerSubtitle:{fontSize:12,color:'#987080',marginTop:4},drawerItems:{paddingBottom:16},drawerAvatar:{width:30,height:30,borderRadius:15,marginRight:4,borderWidth:1.5,borderColor:'#E8B5C9'},drawerSectionTitle:{fontSize:10,fontWeight:'900',letterSpacing:1.2,color:'#B36F8C',marginTop:15,marginBottom:9,paddingHorizontal:4},drawerAction:{minHeight:48,flexDirection:'row',alignItems:'center',gap:11,paddingHorizontal:13,borderRadius:14,marginBottom:8,backgroundColor:'#FBEAF1',borderWidth:1,borderColor:'#EED5E0'},drawerActionIcon:{fontSize:22,color:DEEP,width:24,textAlign:'center'},drawerActionText:{fontSize:13,fontWeight:'800',color:DEEP,flex:1},drawerActionCount:{fontSize:11,fontWeight:'800',color:'#B36F8C'},chatSessionRow:{flexDirection:'row',alignItems:'center',gap:12,backgroundColor:'#FFFFFF',padding:15,borderRadius:15,marginBottom:9,borderWidth:1,borderColor:'#F2DFE7'},chatSessionTitle:{fontSize:13,fontWeight:'800',color:DEEP},chatSessionDate:{fontSize:10,color:'#A98796',marginTop:5},drawerSettingRow:{flexDirection:'row',alignItems:'center',gap:10,backgroundColor:'#FFFFFF',padding:12,borderRadius:15,marginBottom:9,borderWidth:1,borderColor:'#F2DFE7'},drawerSettingText:{flex:1,minWidth:0},drawerSettingTitle:{fontSize:12,fontWeight:'800',color:DEEP},drawerSettingDescription:{fontSize:10,lineHeight:15,color:'#987080',marginTop:4},drawerItem:{minHeight:52,flexDirection:'row',alignItems:'center',paddingHorizontal:13,borderRadius:14,marginBottom:7,backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#F2DFE7'},drawerItemActive:{backgroundColor:PINK,borderColor:'#D88EAC'},drawerIcon:{fontSize:20,width:34},drawerLabel:{fontSize:14,fontWeight:'700',color:'#806675',flex:1},drawerLabelActive:{color:DEEP},drawerArrow:{fontSize:23,color:'#C17F9D'},drawerFooter:{fontSize:10,color:'#A98796',textAlign:'center',paddingTop:10},
