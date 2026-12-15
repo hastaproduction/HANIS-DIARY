@@ -21,7 +21,7 @@ const DEEP = '#7D4059';
 const PALE = '#FFF7FA';
 
 const parseDiaryDate = (value) => {
-  const match = String(value || '').match(/^(\\d{1,2})[\\/.-](\\d{1,2})[\\/.-](\\d{4})/);
+  const match = String(value || '').match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/);
   if (!match) return 0;
   return new Date(Number(match[3]), Number(match[2]) - 1, Number(match[1])).getTime();
 };
@@ -435,7 +435,7 @@ export default function App() {
     if (!entries.length) { Alert.alert('Livre de vie', 'Ajoute au moins une page à ton journal avant de créer ton livre.'); return; }
     try {
       const ordered = [...entries].sort((a, b) => parseDiaryDate(a.date) - parseDiaryDate(b.date));
-      const chapters = ordered.map((entry, index) => `<section class=\"chapter\"><div class=\"chapter-no\">SOUVENIR ${index + 1}</div><h2>${escapeHtml(entry.title || 'Mon journal')}</h2><div class=\"date\">${escapeHtml(entry.date || '')}</div><p>${escapeHtml(entry.text || '').replace(/\\n/g, '<br>')}</p>${entry.location?.label ? `<div class=\"place\">Lieu : ${escapeHtml(entry.location.label)}</div>` : ''}<div class=\"media\">${(entry.attachments || []).length ? `${entry.attachments.length} pièce(s) jointe(s) conservée(s) dans l’application` : ''}</div></section>`).join('');
+      const chapters = ordered.map((entry, index) => `<section class=\"chapter\"><div class=\"chapter-no\">SOUVENIR ${index + 1}</div><h2>${escapeHtml(entry.title || 'Mon journal')}</h2><div class=\"date\">${escapeHtml(entry.date || '')}</div><p>${escapeHtml(entry.text || '').replace(/\n/g, '<br>')}</p>${entry.location?.label ? `<div class=\"place\">Lieu : ${escapeHtml(entry.location.label)}</div>` : ''}<div class=\"media\">${(entry.attachments || []).length ? `${entry.attachments.length} pièce(s) jointe(s) conservée(s) dans l’application` : ''}</div></section>`).join('');
       const html = `<!doctype html><html lang=\"fr\"><head><meta charset=\"utf-8\"><style>body{font-family:Georgia,serif;color:#513442;padding:34px;line-height:1.65}h1{font-size:34px;color:#7D4059;text-align:center;margin-top:30vh}.subtitle{text-align:center;color:#987080}.chapter{page-break-before:always;margin-top:20px}.chapter-no{font:700 10px Arial;letter-spacing:2px;color:#B36F8C}h2{font-size:25px;color:#7D4059;margin-bottom:4px}.date{font:12px Arial;color:#A98796;margin-bottom:22px}p{font-size:14px;white-space:normal}.place,.media{font:11px Arial;color:#987080;margin-top:20px}footer{position:fixed;bottom:0;text-align:center;width:100%;font:10px Arial;color:#A98796}</style></head><body><h1>Mon livre de vie</h1><p class=\"subtitle\">Mes souvenirs, mes pensées et mon chemin</p>${chapters}<footer>HANI’S DIARY · Mon histoire, page après page</footer></body></html>`;
       const file = await Print.printToFileAsync({ html, base64: false });
       if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(file.uri, { mimeType: 'application/pdf', dialogTitle: 'Partager mon livre de vie' });
