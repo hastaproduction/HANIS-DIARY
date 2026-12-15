@@ -11,7 +11,9 @@
       "permissions": [
         "USE_BIOMETRIC",
         "USE_FINGERPRINT",
-        "RECORD_AUDIO"
+        "RECORD_AUDIO",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
       ],
       "googleServicesFile": "./google-services.json",
       "softwareKeyboardLayoutMode": "resize"
@@ -48,6 +50,12 @@
         {
           "color": "#7D4059",
           "defaultChannel": "writing-reminders"
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "HANI’S DIARY utilise ta position uniquement lorsque tu choisis d’associer un lieu à un souvenir."
         }
       ]
     ],
