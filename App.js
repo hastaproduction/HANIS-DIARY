@@ -594,10 +594,8 @@ export default function App() {
   const sendHaniMessage = async (spokenMessage) => {
     const message = (typeof spokenMessage === 'string' ? spokenMessage : chatDraft).trim();
     if (!message || chatBusy || !chatHistoryReady) return;
-    const navigationUserMessage = { id: String(Date.now()), role: 'user', text: message };
     const commandHandled = await runHaniVoiceCommand(message);
     if (commandHandled) {
-      setChatMessages(previous => [...previous, navigationUserMessage].slice(-61));
       setChatDraft('');
       return;
     }
@@ -673,12 +671,15 @@ export default function App() {
 
   const runHaniVoiceCommand = async (spokenText) => {
     const command = String(spokenText || '').trim();
-    const normalized = command.toLocaleLowerCase('fr-FR').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/[’']/g, ' ').replace(/[.!?]+$/g, '').trim();
+    const normalized = command.toLocaleLowerCase('fr-FR').normalize('NFD').replace(new RegExp('[' + String.fromCharCode(768) + '-' + String.fromCharCode(879) + ']', 'g'), '').replace(/[’']/g, ' ').replace(/[.!?]+$/g, '').trim();
     const confirmReply = (message) => {
-      const id = String(Date.now()) + '-command';
-      setChatMessages(previous => [...previous, { id, role: 'assistant', text: message }].slice(-61));
-      if (autoSpeak) speakHaniReply(message, id);
-      else if (continuousConversationRef.current) setTimeout(() => startVoiceRecognition(), 350);
+      const stamp = String(Date.now());
+      const userItem = { id: stamp + '-command-user', role: 'user', text: command };
+      const assistantItem = { id: stamp + '-command', role: 'assistant', text: message };
+      const nextMessages = [...chatMessages, userItem, assistantItem].slice(-61);
+      setChatMessages(nextMessages);
+      AsyncStorage.setItem('hani_ai_chat_history', JSON.stringify(nextMessages.filter(item => item.id !== 'welcome').slice(-60))).catch(() => {});
+      if (autoSpeak) speakHaniReply(message, assistantItem.id);
     };
 
     const routes = [
@@ -702,7 +703,7 @@ export default function App() {
     );
     const destination = String(requestedDestination || '').trim().replace(/^(?:mon |ma |mes |le |la |les |l )/, '');
     const route = routes.find(item => item.aliases.some(alias => {
-      const cleanAlias = alias.toLocaleLowerCase('fr-FR').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/[’']/g, ' ');
+      const cleanAlias = alias.toLocaleLowerCase('fr-FR').normalize('NFD').replace(new RegExp('[' + String.fromCharCode(768) + '-' + String.fromCharCode(879) + ']', 'g'), '').replace(/[’']/g, ' ');
       return cleanAlias === destination || cleanAlias === destination.replace(/[’']/g, ' ');
     }));
     if (route) {
