@@ -850,9 +850,18 @@ export default function App() {
   );
 
   const renderJournal = () => (
-    <View style={styles.page}>
+    <KeyboardAvoidingView
+      style={styles.page}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : (StatusBar.currentHeight || 0)}
+    >
       <Header subtitle="Les mots que tu gardes pour toi." />
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        style={{flex: 1}}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+      >
 
       <Text style={styles.sectionTitle}>{editingEntry ? 'Modifier ma page' : 'Nouvelle page'}</Text>
       <TextInput value={title} onChangeText={setTitle} placeholder="Donne un titre à ta journée..." placeholderTextColor="#A98796" style={styles.input} />
@@ -868,7 +877,7 @@ export default function App() {
       <Text style={styles.sectionTitle}>Mes pages précédentes</Text>
       {entries.length === 0 ? <Text style={styles.empty}>Tes écrits apparaîtront ici. Ta première page t'attend.</Text> : entries.map(item => <View key={item.id} style={styles.entryCard}><Text style={styles.entryDate}>{item.date}</Text><Text style={styles.cardTitle}>{item.title}</Text>{item.text ? <Text style={styles.body}>{item.text}</Text> : null}{(item.attachments || []).map(media => <View key={media.id} style={styles.savedMediaBlock}>{media.type === 'image' ? <Image source={{ uri: media.uri }} style={styles.savedJournalImage} resizeMode="cover" /> : media.type === 'video' ? <View style={styles.savedVideo}><Video source={{ uri: media.uri }} style={styles.savedVideoPlayer} useNativeControls resizeMode={ResizeMode.CONTAIN} /></View> : <Pressable style={styles.savedAudioButton} onPress={() => toggleJournalAudio(media)}><Text style={styles.savedAudioText}>{playingAudioId === media.id ? 'Ⅱ Pause' : '▶ Écouter la note vocale'}</Text></Pressable>}</View>)}<Pressable accessibilityRole="button" onPress={() => editEntry(item)} style={styles.entryEditButton}><Text style={styles.entryEditText}>✎ Modifier cette page</Text></Pressable></View>)}
     </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   );
 
   const renderMotivation = () => (
