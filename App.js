@@ -103,6 +103,11 @@ export default function App() {
   const [reminderFrequency, setReminderFrequency] = useState('daily');
   const [reminderWeekday, setReminderWeekday] = useState(2);
   const [recording, setRecording] = useState(null);
+  const [journalDictation, setJournalDictation] = useState(false);
+  const [writingAssistBusy, setWritingAssistBusy] = useState(false);
+  const journalDictationPendingRef = useRef(false);
+  const journalDictationActiveRef = useRef(false);
+  const journalDictationBaseRef = useRef('');
   const [playingAudioId, setPlayingAudioId] = useState(null);
   const audioPlaybackRef = useRef(null);
   const chatScrollRef = useRef(null);
@@ -144,10 +149,30 @@ export default function App() {
   const continuousConversationRef = useRef(false);
   useEffect(() => { continuousConversationRef.current = continuousConversation; }, [continuousConversation]);
 
-  useSpeechRecognitionEvent('start', () => setVoiceListening(true));
-  useSpeechRecognitionEvent('end', () => setVoiceListening(false));
+  useSpeechRecognitionEvent('start', () => {
+    if (journalDictationPendingRef.current) {
+      journalDictationPendingRef.current = false;
+      journalDictationActiveRef.current = true;
+      setJournalDictation(true);
+      return;
+    }
+    setVoiceListening(true);
+  });
+  useSpeechRecognitionEvent('end', () => {
+    setVoiceListening(false);
+    setJournalDictation(false);
+    journalDictationPendingRef.current = false;
+    journalDictationActiveRef.current = false;
+  });
   useSpeechRecognitionEvent('result', (event) => {
     const transcript = event.results?.[0]?.transcript;
+    if (transcript && (journalDictationActiveRef.current || journalDictationPendingRef.current)) {
+      const base = journalDictationBaseRef.current;
+      const separator = base && !/\\s$/.test(base) ? '\\n\\n' : '';
+      setDraft(base + separator + transcript);
+      if (event.isFinal) journalDictationBaseRef.current = base + separator + transcript;
+      return;
+    }
     if (transcript) {
       setChatDraft(transcript);
       if (event.isFinal) setVoiceFinalTranscript(transcript);
@@ -155,6 +180,13 @@ export default function App() {
   });
   useSpeechRecognitionEvent('error', (event) => {
     setVoiceListening(false);
+    if (journalDictationPendingRef.current || journalDictationActiveRef.current) {
+      journalDictationPendingRef.current = false;
+      journalDictationActiveRef.current = false;
+      setJournalDictation(false);
+      if (event.error !== 'aborted' && event.error !== 'no-speech') Alert.alert('Dictée vocale', 'La dictée a été interrompue. Ton texte déjà reconnu est conservé.');
+      return;
+    }
     if (event.error !== 'aborted' && event.error !== 'no-speech') {
       setChatError('Reconnaissance vocale : ' + (event.message || event.error || 'service indisponible'));
     }
@@ -189,6 +221,58 @@ export default function App() {
       return;
     }
     await startVoiceRecognition();
+  };
+
+  const toggleJournalDictation = async () => {
+    if (journalDictation || journalDictationPendingRef.current) {
+      ExpoSpeechRecognitionModule.stop();
+      return;
+    }
+    try {
+      const permission = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('Microphone non autorisé', 'Autorise HANI’S DIARY à utiliser le microphone pour dicter ton journal.');
+        return;
+      }
+      if (!ExpoSpeechRecognitionModule.isRecognitionAvailable()) {
+        Alert.alert('Dictée indisponible', 'Le service de reconnaissance vocale doit être activé sur ce téléphone.');
+        return;
+      }
+      journalDictationBaseRef.current = draft.trim() ? draft.trimEnd() : '';
+      journalDictationPendingRef.current = true;
+      ExpoSpeechRecognitionModule.start({ lang: 'fr-FR', interimResults: true, maxAlternatives: 1, continuous: true, addsPunctuation: true });
+    } catch (error) {
+      journalDictationPendingRef.current = false;
+      journalDictationActiveRef.current = false;
+      setJournalDictation(false);
+      Alert.alert('Dictée vocale', 'Impossible de démarrer la dictée. Vérifie les autorisations du microphone.');
+    }
+  };
+
+  const assistJournalWriting = async (mode) => {
+    const source = draft.trim();
+    if (!source) {
+      Alert.alert('Texte manquant', 'Écris ou dicte d’abord quelques lignes dans ton journal.');
+      return;
+    }
+    if (writingAssistBusy) return;
+    setWritingAssistBusy(true);
+    try {
+      const model = await getHaniModel();
+      const chat = model.startChat({ history: [] });
+      const instruction = mode === 'correct'
+        ? 'Corrige uniquement l’orthographe, la grammaire, la conjugaison et la ponctuation du texte. Garde les mots, le ton, la personnalité et le sens de l’auteur autant que possible. Ne résume pas et n’ajoute aucune information.'
+        : 'Reformule le texte pour le rendre plus fluide, naturel et agréable à lire. Préserve fidèlement le sens, les émotions, les faits et la voix personnelle de l’auteur. N’invente aucun détail et ne transforme pas le texte en style littéraire excessif.';
+      const result = await chat.sendMessage('Tu es l’assistant d’écriture privé de HANI’S DIARY. ' + instruction + ' Réponds uniquement avec le texte final, sans introduction, commentaire ni guillemets. Le texte ci-dessous est fourni volontairement par la personne pour cette opération.\n\n' + source.slice(0, 10000));
+      const improved = cleanHaniReply(result.response.text());
+      if (!improved) throw new Error('Réponse vide');
+      setDraft(improved);
+      Alert.alert(mode === 'correct' ? 'Texte corrigé' : 'Texte reformulé', 'Le résultat remplace le texte dans le brouillon. Vérifie-le avant d’enregistrer ta page.');
+    } catch (error) {
+      Alert.alert('Assistant d’écriture indisponible', 'HANI AI ne peut pas traiter ce texte pour le moment. Ton brouillon original est conservé. Réessaie avec une connexion disponible.');
+    } finally {
+      setWritingAssistBusy(false);
+    }
   };
   useEffect(() => {
     const restoreReminderSettings = async () => {
@@ -870,9 +954,16 @@ export default function App() {
       <TextInput value={title} onChangeText={setTitle} placeholder="Donne un titre à ta journée..." placeholderTextColor="#A98796" style={styles.input} />
       <TextInput value={draft} onChangeText={setDraft} placeholder="Raconte ta journée, tes pensées, tes petites victoires..." placeholderTextColor="#A98796" multiline textAlignVertical="top" style={[styles.input, styles.textArea]} />
       <View style={styles.mediaActions}>
-        <Pressable style={styles.mediaActionButton} onPress={addJournalMedia}><Text style={styles.mediaActionText}>＋ Photos / vidéos</Text></Pressable>
-        <Pressable style={[styles.mediaActionButton, recording && styles.mediaActionRecording]} onPress={recording ? stopJournalRecording : startJournalRecording}><Text style={styles.mediaActionText}>{recording ? '■ Arrêter la note' : '🎙 Note vocale'}</Text></Pressable>
+        <Pressable style={[styles.mediaActionButton, journalDictation && styles.mediaActionRecording]} onPress={toggleJournalDictation}><Text style={styles.mediaActionText}>{journalDictation ? '■ Arrêter la dictée' : '🗣 Dicter mon texte'}</Text></Pressable>
+        <Pressable style={styles.mediaActionButton} onPress={() => assistJournalWriting('correct')} disabled={writingAssistBusy}><Text style={styles.mediaActionText}>{writingAssistBusy ? 'HANI AI travaille…' : '✓ Corriger'}</Text></Pressable>
+        <Pressable style={styles.mediaActionButton} onPress={() => assistJournalWriting('rewrite')} disabled={writingAssistBusy}><Text style={styles.mediaActionText}>✎ Reformuler</Text></Pressable>
       </View>
+      <Text style={styles.recordingHint}>La correction et la reformulation envoient uniquement le texte de ce brouillon à HANI AI lorsque tu appuies sur le bouton. Le résultat n’est jamais enregistré sans ton action.</Text>
+      <View style={styles.mediaActions}>
+        <Pressable style={styles.mediaActionButton} onPress={addJournalMedia}><Text style={styles.mediaActionText}>＋ Photos / vidéos</Text></Pressable>
+        <Pressable style={[styles.mediaActionButton, recording && styles.mediaActionRecording]} onPress={recording ? stopJournalRecording : startJournalRecording}><Text style={styles.mediaActionText}>{recording ? '■ Arrêter la note' : '🎙 Enregistrer une note audio'}</Text></Pressable>
+      </View>
+      {journalDictation && <Text style={styles.recordingHint}>● Dictée en cours… parle naturellement puis appuie sur Arrêter.</Text>}
       {recording && <Text style={styles.recordingHint}>● Enregistrement en cours… appuie sur Arrêter lorsque tu as terminé.</Text>}
       {entryAttachments.length > 0 && <View style={styles.attachmentDraftList}><Text style={styles.attachmentHeading}>Pièces jointes ({entryAttachments.length})</Text>{entryAttachments.map(item => <View key={item.id} style={styles.attachmentDraftRow}><Text style={styles.attachmentDraftText}>{item.type === 'image' ? '📷 Photo' : item.type === 'video' ? '🎬 Vidéo' : '🎙 Note vocale'} · {item.name}</Text><Pressable onPress={() => removeJournalAttachment(item.id)}><Text style={styles.attachmentRemove}>Retirer</Text></Pressable></View>)}</View>}
       <Pressable style={styles.primaryButton} onPress={saveEntry}><Text style={styles.primaryText}>{editingEntry ? 'Enregistrer les modifications' : 'Enregistrer mon souvenir'}</Text></Pressable>
