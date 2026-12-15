@@ -25,7 +25,11 @@
     "expo-image-picker": "~17.0.8",
     "expo-av": "~16.0.7",
     "expo-file-system": "~19.0.21",
-    "expo-notifications": "~0.32.14"
+    "expo-notifications": "~0.32.14",
+    "expo-location": "~19.0.7",
+    "expo-print": "~15.0.7",
+    "expo-sharing": "~14.0.7",
+    "react-native-maps": "1.20.1"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",
