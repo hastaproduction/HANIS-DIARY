@@ -992,7 +992,7 @@ export default function App() {
     setDrawerVisible(false); setVaultPinInput(''); setVaultDraft(''); setVaultUnlocked(false); setVaultModalVisible(true);
   };
   const unlockPrivateVault = () => {
-    if (vaultPinInput === savedPin && /^\\d{4}$/.test(vaultPinInput)) { setVaultUnlocked(true); setVaultPinInput(''); }
+    if (vaultPinInput === savedPin && /^\d{4}$/.test(vaultPinInput)) { setVaultUnlocked(true); setVaultPinInput(''); }
     else { setVaultPinInput(''); Alert.alert('Code incorrect', 'Entre le code PIN de HANI’S DIARY pour ouvrir ton espace privé.'); }
   };
   const savePrivateNote = async () => {
