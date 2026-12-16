@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { SafeAreaView, View, Text, TextInput, Pressable, ScrollView, StyleSheet, StatusBar, Modal, Alert, KeyboardAvoidingView, Platform, Switch, BackHandler, Animated, Image, AppState } from 'react-native';
+import { SafeAreaView, View, Text, TextInput, Pressable, ScrollView, StyleSheet, StatusBar, Modal, Alert, KeyboardAvoidingView, Platform, Switch, BackHandler, Animated, Image, AppState, Linking } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import * as LocalAuthentication from 'expo-local-authentication';
@@ -681,6 +681,70 @@ export default function App() {
       AsyncStorage.setItem('hani_ai_chat_history', JSON.stringify(nextMessages.filter(item => item.id !== 'welcome').slice(-60))).catch(() => {});
       if (autoSpeak) speakHaniReply(message, assistantItem.id);
     };
+
+    // Actions Android explicites : HANI ouvre une application ou un écran système,
+    // sans essayer de contourner les protections du système.
+    const openExternalDestination = async (label, urls) => {
+      for (const url of urls) {
+        try {
+          await Linking.openURL(url);
+          confirmReply("J’ouvre " + label + ".");
+          return true;
+        } catch (error) {
+          // Essayer le lien de secours suivant.
+        }
+      }
+      confirmReply("Je n’ai pas réussi à ouvrir " + label + ". Vérifie que l’application est installée.");
+      return true;
+    };
+
+    const deviceAppMatch = normalized.match(/^(?:ouvre|lance|demarre|va sur|ouvre moi|lance moi) (?:l application |l appli |application |appli )?(whatsapp|what s app|youtube|facebook|instagram|chrome|navigateur|telephone|appareil photo|camera|galerie du telephone|messages|sms|cartes|google maps)$/);
+    if (deviceAppMatch) {
+      const target = deviceAppMatch[1];
+      if (target === 'appareil photo' || target === 'camera') {
+        try {
+          const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.85 });
+          confirmReply(result.canceled ? "La caméra est refermée. Aucune photo n’a été ajoutée." : "La caméra est ouverte. Tu peux retrouver la photo dans la galerie de ton téléphone.");
+        } catch (error) {
+          confirmReply("Je ne peux pas ouvrir la caméra. Vérifie son autorisation dans les paramètres Android.");
+        }
+        return true;
+      }
+      if (target === 'galerie du telephone') {
+        try {
+          const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], quality: 0.85 });
+          confirmReply(result.canceled ? "Tu as refermé la galerie sans sélectionner de média." : "Ta galerie est ouverte. Le média sélectionné reste à confirmer dans l’application.");
+        } catch (error) {
+          confirmReply("Je ne peux pas ouvrir la galerie. Vérifie les autorisations de HANI’S DIARY.");
+        }
+        return true;
+      }
+      const destinations = {
+        'whatsapp': ['whatsapp://send', 'https://wa.me/'],
+        'what s app': ['whatsapp://send', 'https://wa.me/'],
+        'youtube': ['vnd.youtube://', 'https://www.youtube.com/'],
+        'facebook': ['fb://', 'https://www.facebook.com/'],
+        'instagram': ['instagram://app', 'https://www.instagram.com/'],
+        'chrome': ['googlechrome://', 'https://www.google.com/chrome/'],
+        'navigateur': ['https://www.google.com/'],
+        'telephone': ['tel:'],
+        'messages': ['sms:'],
+        'sms': ['sms:'],
+        'cartes': ['geo:0,0?q=', 'https://maps.google.com/'],
+        'google maps': ['geo:0,0?q=', 'https://maps.google.com/']
+      };
+      return openExternalDestination(target === 'telephone' ? 'le composeur téléphonique' : target, destinations[target]);
+    }
+
+    if (/^(?:ouvre|affiche|va dans|montre)(?: moi)? (?:les )?(?:parametres|reglages) (?:du telephone|android|systeme)$/.test(normalized)) {
+      try {
+        await Linking.openSettings();
+        confirmReply('J’ouvre les paramètres Android de HANI’S DIARY.');
+      } catch (error) {
+        confirmReply('Impossible d’ouvrir les paramètres Android depuis cette version.');
+      }
+      return true;
+    }
 
     const routes = [
       { aliases: ['accueil', 'la page accueil', 'la page d accueil', 'la maison', 'ecran principal', 'page principale', 'retour a l accueil'], tab: 'Accueil', label: 'l’accueil' },
