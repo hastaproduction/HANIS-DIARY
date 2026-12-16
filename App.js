@@ -698,7 +698,7 @@ export default function App() {
       return true;
     };
 
-    const deviceAppMatch = normalized.match(/^(?:ouvre|lance|demarre|va sur|ouvre moi|lance moi) (?:l application |l appli |application |appli )?(whatsapp|what s app|youtube|facebook|instagram|chrome|navigateur|telephone|appareil photo|camera|galerie du telephone|messages|sms|cartes|google maps)$/);
+    const deviceAppMatch = normalized.match(/^(?:ouvre|lance|demarre|va sur|ouvre moi|lance moi) (?:l application |l appli |application |appli |le |la |l )?(whatsapp|what s app|youtube|facebook|instagram|chrome|navigateur|telephone|appareil photo|camera|galerie du telephone|messages|sms|cartes|google maps)$/);
     if (deviceAppMatch) {
       const target = deviceAppMatch[1];
       if (target === 'appareil photo' || target === 'camera') {
