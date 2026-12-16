@@ -13,7 +13,8 @@
         "USE_FINGERPRINT",
         "RECORD_AUDIO",
         "ACCESS_COARSE_LOCATION",
-        "ACCESS_FINE_LOCATION"
+        "ACCESS_FINE_LOCATION",
+        "CAMERA"
       ],
       "googleServicesFile": "./google-services.json",
       "softwareKeyboardLayoutMode": "resize"
@@ -56,6 +57,13 @@
         "expo-location",
         {
           "locationWhenInUsePermission": "HANI’S DIARY utilise ta position uniquement lorsque tu choisis d’associer un lieu à un souvenir."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "HANI’S DIARY utilise la caméra uniquement pour activer la lampe torche à ta demande.",
+          "recordAudioAndroid": false
         }
       ]
     ],
