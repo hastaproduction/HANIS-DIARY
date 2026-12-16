@@ -701,7 +701,7 @@ export default function App() {
     };
 
     // Lampe torche : CameraView garde une session caméra discrète uniquement pendant l’éclairage.
-    if (/^(?:allume|active|mets|met|demarre|demarre la) (?:la )?(?:lampe torche|torche|flash)$/.test(normalized)) {
+    if (/^(?:allume|allumer|active|activer|mets|met|mettre|demarre|demarrer) (?:la )?(?:lampe torche|torche|flash)$/.test(normalized)) {
       try {
         const permission = cameraPermission?.granted ? cameraPermission : await requestCameraPermission();
         if (!permission?.granted) {
@@ -715,14 +715,14 @@ export default function App() {
       }
       return true;
     }
-    if (/^(?:eteins|desactive|arrete|coupe) (?:la )?(?:lampe torche|torche|flash)$/.test(normalized)) {
+    if (/^(?:eteins|eteindre|desactive|desactiver|arrete|arreter|coupe|couper) (?:la )?(?:lampe torche|torche|flash)$/.test(normalized)) {
       setTorchEnabled(false);
       confirmReply("J’éteins la lampe torche.");
       return true;
     }
 
     // Lecture musicale : ouvrir Spotify directement sur une recherche de titre.
-    const musicMatch = normalized.match(/^(?:joue|jouer|lance|mets|met|fais jouer) (?:moi )?(?:une chanson|la chanson|un morceau|de la musique|la musique)(?: de)?(?:\s+(.+))?$/);
+    const musicMatch = normalized.match(/^(?:joue|jouer|lance|lancer|mets|met|mettre|fais jouer) (?:moi )?(?:une chanson|la chanson|un morceau|de la musique|la musique)(?: de)?(?:\s+(.+))?$/);
     if (musicMatch) {
       const query = (musicMatch[1] || '').trim();
       const spotifyUrl = query
@@ -730,7 +730,7 @@ export default function App() {
         : 'https://open.spotify.com/';
       return openExternalDestination(query ? 'Spotify pour rechercher « ' + query + ' »' : 'Spotify', [spotifyUrl, 'https://music.youtube.com/']);
     }
-    if (/^(?:mets )?(?:en pause|pause)(?: la musique| la chanson| spotify)?$/.test(normalized)) {
+    if (/^(?:mets|met|mettre)? ?(?:en pause|pause)(?: la musique| la chanson| spotify)?$/.test(normalized)) {
       if (audioPlaybackRef.current) {
         try { await audioPlaybackRef.current.pauseAsync(); confirmReply('Je mets en pause la lecture audio de HANI’S DIARY.'); }
         catch (error) { confirmReply('Je ne peux pas mettre en pause la lecture en cours.'); }
@@ -753,7 +753,7 @@ export default function App() {
       return true;
     }
 
-    const deviceAppMatch = normalized.match(/^(?:ouvre|lance|demarre|va sur|ouvre moi|lance moi) (?:l application |l appli |application |appli |le |la |l )?(whatsapp|what s app|youtube|facebook|instagram|chrome|navigateur|telephone|appareil photo|camera|galerie du telephone|messages|sms|cartes|google maps|telegram|tiktok|gmail|google|play store|spotify|chatgpt|drive|google drive|calendrier|agenda|contacts|horloge|calculatrice|wattpad)$/);
+    const deviceAppMatch = normalized.match(/^(?:ouvre|ouvrir|lance|lancer|demarre|demarrer|va sur|ouvre moi|lance moi) (?:l application |l appli |application |appli |le |la |l )?(whatsapp|what s app|youtube|facebook|instagram|chrome|navigateur|telephone|appareil photo|camera|galerie du telephone|messages|sms|cartes|google maps|telegram|tiktok|gmail|google|play store|spotify|chatgpt|drive|google drive|calendrier|agenda|contacts|horloge|calculatrice|wattpad)$/);
     if (deviceAppMatch) {
       const target = deviceAppMatch[1];
       if (target === 'appareil photo' || target === 'camera') {
