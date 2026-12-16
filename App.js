@@ -8,6 +8,7 @@ import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-spe
 import * as Speech from 'expo-speech';
 import * as Notifications from 'expo-notifications';
 import * as ImagePicker from 'expo-image-picker';
+import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Location from 'expo-location';
 import * as Print from 'expo-print';
@@ -133,6 +134,14 @@ export default function App() {
   const journalDictationBaseRef = useRef('');
   const [playingAudioId, setPlayingAudioId] = useState(null);
   const audioPlaybackRef = useRef(null);
+  const [musicPlaylist, setMusicPlaylist] = useState([]);
+  const [musicCurrentIndex, setMusicCurrentIndex] = useState(-1);
+  const [musicModalVisible, setMusicModalVisible] = useState(false);
+  const [musicShuffle, setMusicShuffle] = useState(false);
+  const [musicRepeat, setMusicRepeat] = useState(false);
+  const musicShuffleRef = useRef(false);
+  const musicRepeatRef = useRef(false);
+  const musicIndexRef = useRef(-1);
   const chatScrollRef = useRef(null);
   const [draft, setDraft] = useState('');
   const [title, setTitle] = useState('');
@@ -594,6 +603,110 @@ export default function App() {
     }
   };
 
+
+  const persistMusicPlaylist = async (next) => {
+    setMusicPlaylist(next);
+    try { await AsyncStorage.setItem('hani_ai_music_playlist', JSON.stringify(next)); }
+    catch (error) { Alert.alert('Playlist', 'Impossible de conserver la playlist sur cet appareil.'); }
+  };
+  const importMusicFiles = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({ type: ['audio/*'], multiple: true, copyToCacheDirectory: true });
+      if (result.canceled || !result.assets?.length) return;
+      const directory = FileSystem.documentDirectory + 'hani-music/';
+      const info = await FileSystem.getInfoAsync(directory);
+      if (!info.exists) await FileSystem.makeDirectoryAsync(directory, { intermediates: true });
+      const added = [];
+      for (const asset of result.assets) {
+        if (!asset.uri) continue;
+        const safeName = String(asset.name || 'musique-audio').replace(/[^a-zA-Z0-9._-]/g, '_');
+        const destination = directory + Date.now() + '-' + added.length + '-' + safeName;
+        await FileSystem.copyAsync({ from: asset.uri, to: destination });
+        added.push({ id: String(Date.now()) + '-' + added.length, title: asset.name || 'Chanson sans titre', uri: destination });
+      }
+      if (added.length) {
+        await persistMusicPlaylist([...musicPlaylist, ...added]);
+        Alert.alert('Playlist mise à jour', added.length + ' chanson(s) ajoutée(s) à ta playlist locale.');
+      }
+    } catch (error) {
+      Alert.alert('Importation impossible', 'Sélectionne des fichiers audio accessibles sur ton téléphone, puis réessaie.');
+    }
+  };
+  const stopLocalMusic = async () => {
+    try {
+      if (audioPlaybackRef.current) {
+        const player = audioPlaybackRef.current;
+        audioPlaybackRef.current = null;
+        player.setOnPlaybackStatusUpdate(null);
+        await player.stopAsync().catch(() => {});
+        await player.unloadAsync().catch(() => {});
+      }
+    } catch (error) {}
+    setPlayingAudioId(null);
+  };
+  const playMusicAt = async (index) => {
+    if (!musicPlaylist.length) {
+      Alert.alert('Playlist vide', 'Ajoute d’abord des chansons depuis les fichiers audio de ton téléphone.');
+      return;
+    }
+    const safeIndex = ((index % musicPlaylist.length) + musicPlaylist.length) % musicPlaylist.length;
+    const track = musicPlaylist[safeIndex];
+    try {
+      await stopLocalMusic();
+      const created = await Audio.Sound.createAsync({ uri: track.uri }, { shouldPlay: true, volume: 1 }, status => {
+        if (!status.isLoaded || !status.didJustFinish) return;
+        if (musicRepeatRef.current) playMusicAt(musicIndexRef.current);
+        else if (musicShuffleRef.current && musicPlaylist.length > 1) {
+          let next = musicIndexRef.current;
+          while (next === musicIndexRef.current) next = Math.floor(Math.random() * musicPlaylist.length);
+          playMusicAt(next);
+        } else if (musicIndexRef.current < musicPlaylist.length - 1) playMusicAt(musicIndexRef.current + 1);
+        else setPlayingAudioId(null);
+      });
+      audioPlaybackRef.current = created.sound;
+      musicIndexRef.current = safeIndex;
+      setMusicCurrentIndex(safeIndex);
+      setPlayingAudioId(track.id);
+    } catch (error) {
+      audioPlaybackRef.current = null;
+      setPlayingAudioId(null);
+      Alert.alert('Lecture impossible', 'Ce fichier audio ne peut pas être lu. Essaie un autre format audio.');
+    }
+  };
+  const toggleLocalMusic = async () => {
+    try {
+      if (!audioPlaybackRef.current) { await playMusicAt(musicCurrentIndex >= 0 ? musicCurrentIndex : 0); return; }
+      const status = await audioPlaybackRef.current.getStatusAsync();
+      if (status.isLoaded && status.isPlaying) await audioPlaybackRef.current.pauseAsync();
+      else await audioPlaybackRef.current.playAsync();
+    } catch (error) { Alert.alert('Lecteur musical', 'La lecture ne peut pas être modifiée pour le moment.'); }
+  };
+  const skipMusic = async direction => {
+    if (!musicPlaylist.length) return;
+    await playMusicAt(musicCurrentIndex < 0 ? 0 : musicCurrentIndex + direction);
+  };
+  const removeMusicTrack = async track => {
+    if (playingAudioId === track.id) await stopLocalMusic();
+    const next = musicPlaylist.filter(item => item.id !== track.id);
+    await persistMusicPlaylist(next);
+    if (!next.length) { setMusicCurrentIndex(-1); musicIndexRef.current = -1; }
+    else if (musicCurrentIndex >= next.length) { setMusicCurrentIndex(next.length - 1); musicIndexRef.current = next.length - 1; }
+  };
+  useEffect(() => {
+    AsyncStorage.getItem('hani_ai_music_playlist').then(raw => {
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) setMusicPlaylist(parsed.filter(item => item?.uri && item?.id));
+    }).catch(() => {});
+    return () => {
+      const player = audioPlaybackRef.current;
+      audioPlaybackRef.current = null;
+      if (player) player.unloadAsync().catch(() => {});
+    };
+  }, []);
+  useEffect(() => { musicShuffleRef.current = musicShuffle; }, [musicShuffle]);
+  useEffect(() => { musicRepeatRef.current = musicRepeat; }, [musicRepeat]);
+
   const sendHaniMessage = async (spokenMessage) => {
     const message = (typeof spokenMessage === 'string' ? spokenMessage : chatDraft).trim();
     if (!message || chatBusy || !chatHistoryReady) return;
@@ -721,35 +834,45 @@ export default function App() {
       return true;
     }
 
-    // Lecture musicale : ouvrir Spotify directement sur une recherche de titre.
-    const musicMatch = normalized.match(/^(?:joue|jouer|lance|lancer|mets|met|mettre|fais jouer) (?:moi )?(?:une chanson|la chanson|un morceau|de la musique|la musique)(?: de)?(?:\s+(.+))?$/);
-    if (musicMatch) {
-      const query = (musicMatch[1] || '').trim();
-      const spotifyUrl = query
-        ? 'https://open.spotify.com/search/' + encodeURIComponent(query)
-        : 'https://open.spotify.com/';
-      return openExternalDestination(query ? 'Spotify pour rechercher « ' + query + ' »' : 'Spotify', [spotifyUrl, 'https://music.youtube.com/']);
+    // Commandes de la playlist locale, disponibles à l’écrit et à la voix.
+    if (/^(?:ouvre|affiche|montre|gere) (?:ma )?(?:playlist|mes chansons|ma musique)$/.test(normalized)) {
+      setMusicModalVisible(true); confirmReply('J’ouvre ta playlist musicale locale.'); return true;
     }
-    if (/^(?:mets|met|mettre)? ?(?:en pause|pause)(?: la musique| la chanson| spotify)?$/.test(normalized)) {
-      if (audioPlaybackRef.current) {
-        try { await audioPlaybackRef.current.pauseAsync(); confirmReply('Je mets en pause la lecture audio de HANI’S DIARY.'); }
-        catch (error) { confirmReply('Je ne peux pas mettre en pause la lecture en cours.'); }
-      } else {
-        confirmReply('Pour mettre Spotify en pause, utilise les commandes du lecteur Android ou de Spotify. HANI AI ne peut pas piloter à distance une autre application sans service Android dédié.');
-      }
+    if (/^(?:ajoute|importer|importe|selectionne|selectionner) (?:des )?(?:chansons|musiques|fichiers audio)(?: a ma playlist| dans ma playlist)?$/.test(normalized)) {
+      setMusicModalVisible(true); importMusicFiles(); confirmReply('Choisis les chansons stockées sur ton téléphone pour les ajouter à ta playlist.'); return true;
+    }
+    if (/^(?:joue|lance|demarre) (?:ma )?(?:playlist|mes chansons|ma musique)$/.test(normalized)) {
+      if (!musicPlaylist.length) confirmReply('Ta playlist est vide. Dis « ajoute des chansons » pour importer tes fichiers audio.');
+      else { await playMusicAt(musicCurrentIndex >= 0 ? musicCurrentIndex : 0); confirmReply('Je lance ta playlist musicale locale.'); }
       return true;
     }
-    if (/^(?:reprends|reprendre|continue|relance)(?: la musique| la chanson| la lecture| spotify)?$/.test(normalized)) {
-      if (audioPlaybackRef.current) {
-        try { await audioPlaybackRef.current.playAsync(); confirmReply('Je reprends la lecture audio de HANI’S DIARY.'); }
-        catch (error) { confirmReply('Je ne peux pas reprendre cette lecture audio.'); }
-      } else {
-        confirmReply('Pour reprendre Spotify, utilise le bouton Lecture de ton lecteur Android. Le contrôle à distance d’une autre application nécessite un service Android dédié.');
-      }
+    if (/^(?:mets|met|mettre)? ?(?:en pause|pause)(?: la musique| la chanson| ma playlist)?$/.test(normalized)) {
+      if (audioPlaybackRef.current) { try { await audioPlaybackRef.current.pauseAsync(); confirmReply('Je mets ta musique en pause.'); } catch (error) { confirmReply('Je ne peux pas mettre en pause cette chanson.'); } }
+      else confirmReply('Aucune chanson locale n’est en cours de lecture.');
       return true;
     }
-    if (/^(?:chanson suivante|morceau suivant|piste suivante|suivant)$/.test(normalized)) {
-      confirmReply('Pour passer à la chanson suivante dans Spotify, utilise le bouton Suivant du lecteur Android. HANI AI ne peut pas encore envoyer cette commande à une autre application.');
+    if (/^(?:reprends|reprendre|continue|relance)(?: la musique| la chanson| ma playlist| la lecture)?$/.test(normalized)) {
+      if (audioPlaybackRef.current) { try { await audioPlaybackRef.current.playAsync(); confirmReply('Je reprends ta musique.'); } catch (error) { confirmReply('Je ne peux pas reprendre cette chanson.'); } }
+      else if (musicPlaylist.length) { await playMusicAt(musicCurrentIndex >= 0 ? musicCurrentIndex : 0); confirmReply('Je reprends ta playlist.'); }
+      else confirmReply('Ta playlist est vide. Importe d’abord tes chansons.');
+      return true;
+    }
+    if (/^(?:chanson suivante|morceau suivant|piste suivante|suivant)$/.test(normalized)) { await skipMusic(1); confirmReply('Je passe à la chanson suivante.'); return true; }
+    if (/^(?:chanson precedente|morceau precedent|piste precedente|precedent)$/.test(normalized)) { await skipMusic(-1); confirmReply('Je reviens à la chanson précédente.'); return true; }
+    if (/^(?:lecture aleatoire|active le mode aleatoire|desactive le mode aleatoire)$/.test(normalized)) {
+      const next = !musicShuffleRef.current; musicShuffleRef.current = next; setMusicShuffle(next);
+      confirmReply(next ? 'La lecture aléatoire est activée.' : 'La lecture aléatoire est désactivée.'); return true;
+    }
+    if (/^(?:repete|repeter|active la repetition|desactive la repetition)$/.test(normalized)) {
+      const next = !musicRepeatRef.current; musicRepeatRef.current = next; setMusicRepeat(next);
+      confirmReply(next ? 'La répétition de la chanson est activée.' : 'La répétition est désactivée.'); return true;
+    }
+    const musicMatch = normalized.match(/^(?:joue|lance|mets) (?:la chanson )?(.+)$/);
+    if (musicMatch && !/^(?:ma playlist|la musique|une chanson|la chanson)$/.test(musicMatch[1])) {
+      const query = musicMatch[1].trim();
+      const index = musicPlaylist.findIndex(item => item.title.toLocaleLowerCase('fr-FR').includes(query));
+      if (index >= 0) { await playMusicAt(index); confirmReply('Je lance ' + musicPlaylist[index].title + '.'); }
+      else confirmReply('Je ne trouve pas « ' + query + ' » dans ta playlist locale. Vérifie le nom ou importe le fichier audio.');
       return true;
     }
 
@@ -1679,6 +1802,7 @@ export default function App() {
           </View>
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chatHeaderActions} keyboardShouldPersistTaps="handled">
+          <Pressable style={styles.memoryButton} onPress={() => setMusicModalVisible(true)}><Text style={styles.memoryButtonText}>🎵 Playlist</Text></Pressable>
           <Pressable style={styles.memoryButton} onPress={generatePersonalSummary} disabled={summaryBusy}>
             <Text style={styles.memoryButtonText}>{summaryBusy ? 'Bilan…' : 'Bilan'}</Text>
           </Pressable>
@@ -1707,6 +1831,37 @@ export default function App() {
         <Pressable onPress={sendHaniMessage} disabled={chatBusy || !chatDraft.trim() || !chatHistoryReady} style={[styles.chatSend, (chatBusy || !chatDraft.trim()) && styles.disabledButton]}><Text style={styles.chatSendText}>➤</Text></Pressable>
       </View>
       </View>
+      <Modal visible={musicModalVisible} animationType="slide" transparent onRequestClose={() => setMusicModalVisible(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.memorySheet}>
+            <Pressable style={styles.close} onPress={() => setMusicModalVisible(false)}><Text style={styles.closeText}>Fermer ✕</Text></Pressable>
+            <Text style={styles.storyTitle}>Ma playlist 🎵</Text>
+            <Text style={styles.body}>Importe les fichiers audio présents sur ton téléphone. Ils seront copiés dans l’espace privé de HANI’S DIARY et resteront disponibles hors connexion.</Text>
+            <Pressable style={styles.primaryButton} onPress={importMusicFiles}><Text style={styles.primaryText}>＋ Ajouter des chansons depuis le téléphone</Text></Pressable>
+            <View style={styles.musicControls}>
+              <Pressable style={styles.musicControl} onPress={() => skipMusic(-1)}><Text style={styles.musicControlText}>⏮</Text></Pressable>
+              <Pressable style={styles.musicControl} onPress={toggleLocalMusic}><Text style={styles.musicControlText}>{playingAudioId ? 'Ⅱ' : '▶'}</Text></Pressable>
+              <Pressable style={styles.musicControl} onPress={() => skipMusic(1)}><Text style={styles.musicControlText}>⏭</Text></Pressable>
+            </View>
+            <View style={styles.musicOptions}>
+              <Pressable style={[styles.reminderChoice, musicShuffle && styles.reminderChoiceActive]} onPress={() => setMusicShuffle(v => !v)}><Text style={styles.reminderChoiceText}>{musicShuffle ? '🔀 Aléatoire activé' : '🔀 Aléatoire'}</Text></Pressable>
+              <Pressable style={[styles.reminderChoice, musicRepeat && styles.reminderChoiceActive]} onPress={() => setMusicRepeat(v => !v)}><Text style={styles.reminderChoiceText}>{musicRepeat ? '🔁 Répétition activée' : '🔁 Répéter'}</Text></Pressable>
+            </View>
+            <Text style={styles.sectionTitle}>Mes chansons ({musicPlaylist.length})</Text>
+            <ScrollView style={{maxHeight:300}} keyboardShouldPersistTaps="handled">
+              {musicPlaylist.length === 0 ? <Text style={styles.empty}>Ta playlist est vide. Ajoute des fichiers MP3, M4A ou d’autres formats audio depuis ton téléphone.</Text> : musicPlaylist.map((track,index) => (
+                <View key={track.id} style={styles.musicTrackRow}>
+                  <Pressable style={{flex:1}} onPress={() => playMusicAt(index)}>
+                    <Text style={styles.musicTrackTitle}>{playingAudioId === track.id ? '▶  ' : ''}{track.title}</Text>
+                    <Text style={styles.chatSessionDate}>{playingAudioId === track.id ? 'En cours de lecture' : 'Appuyer pour écouter'}</Text>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" onPress={() => removeMusicTrack(track)} style={styles.deleteButton}><Text style={styles.deleteText}>Retirer</Text></Pressable>
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
       <Modal visible={chatHistoryVisible} animationType="slide" transparent onRequestClose={() => setChatHistoryVisible(false)}>
         <View style={styles.modalBackdrop}>
           <View style={styles.memorySheet}>
@@ -2018,6 +2173,6 @@ const styles = StyleSheet.create({
   goalSummary:{backgroundColor:'#F7DCE7',padding:13,borderRadius:14,marginTop:14},goalSummaryText:{color:'#7D4059',fontWeight:'800',fontSize:12,textAlign:'center'},goalCard:{backgroundColor:'#FFFFFF',padding:15,borderRadius:17,marginBottom:10,borderWidth:1,borderColor:'#F2DFE7'},goalMain:{flexDirection:'row',alignItems:'center',gap:12},goalCheck:{fontSize:25,color:'#7D4059',width:30,textAlign:'center'},goalText:{fontSize:14,lineHeight:21,color:'#63364A',fontWeight:'700',flex:1},goalDone:{textDecorationLine:'line-through',color:'#A98796'},deleteButton:{alignSelf:'flex-end',paddingVertical:8,paddingHorizontal:10,marginTop:5},deleteText:{fontSize:11,color:'#B36F8C',fontWeight:'700'},
   chatScreen:{flex:1,minHeight:0,backgroundColor:PALE},chatHeader:{paddingHorizontal:12,paddingTop:Platform.OS === 'android' ? 40 : 20,paddingBottom:9,borderBottomWidth:1,borderColor:'#F1DFE7',backgroundColor:'#FFFFFF'},chatHeaderTop:{flexDirection:'row',alignItems:'center',gap:10,minHeight:46},chatHeaderTitles:{flex:1,minWidth:0},chatHeaderActions:{flexDirection:'row',alignItems:'center',gap:8,paddingTop:8,paddingRight:4},chatTitle:{fontSize:21,fontWeight:'900',letterSpacing:1,color:DEEP},chatSubtitle:{fontSize:11,color:'#987080',marginTop:3},chatList:{flex:1,minHeight:0},chatMessageRow:{flexDirection:'row',alignItems:'flex-end',gap:7},chatMessageRowUser:{justifyContent:'flex-end'},haniAvatar:{width:38,height:38,borderRadius:19,marginBottom:12,borderWidth:2,borderColor:'#E8B5C9'},speakButton:{alignSelf:'flex-start',marginTop:9,paddingVertical:7,paddingHorizontal:10,borderRadius:12,backgroundColor:'#FBEAF1'},speakButtonText:{fontSize:11,fontWeight:'800',color:DEEP},chatContent:{padding:16,paddingBottom:22},chatBubble:{maxWidth:'88%',padding:13,borderRadius:17,marginBottom:10},assistantBubble:{alignSelf:'flex-start',backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#F2DFE7',borderBottomLeftRadius:5},userBubble:{alignSelf:'flex-end',backgroundColor:DEEP,borderBottomRightRadius:5},chatBubbleText:{fontSize:14,lineHeight:21,color:'#634B57',flexShrink:1},userBubbleText:{color:'#FFFFFF'},chatError:{color:'#B42345',fontSize:11,lineHeight:16,paddingHorizontal:15,paddingBottom:7},chatComposer:{flexDirection:'row',alignItems:'flex-end',gap:8,paddingTop:12,paddingHorizontal:12,paddingBottom:Platform.OS === 'android' ? 8 : 12,backgroundColor:'#FFFFFF',borderTopWidth:1,borderColor:'#F1DFE7'},chatInput:{flex:1,maxHeight:110,minHeight:45,backgroundColor:'#FFF7FA',borderWidth:1,borderColor:'#EED5E0',borderRadius:16,paddingHorizontal:13,paddingVertical:11,color:'#593A49',fontSize:14},voiceButton:{width:46,height:46,borderRadius:15,backgroundColor:'#F7DCE7',borderWidth:1,borderColor:'#E8C2D2',alignItems:'center',justifyContent:'center'},voiceButtonActive:{backgroundColor:'#F4B7C9',borderColor:'#C85C7D'},voiceButtonText:{fontSize:20,color:DEEP,fontWeight:'900'},chatSend:{width:46,height:46,borderRadius:15,backgroundColor:DEEP,alignItems:'center',justifyContent:'center'},chatSendText:{fontSize:22,color:'#FFFFFF',fontWeight:'900'},
   drawerBackdrop:{flex:1,flexDirection:'row',backgroundColor:'transparent'},drawerScrimLayer:{...StyleSheet.absoluteFillObject,backgroundColor:'rgba(50,20,35,0.48)'},drawerScrim:{...StyleSheet.absoluteFillObject},drawerPanel:{width:'82%',maxWidth:320,height:'100%',backgroundColor:PALE,paddingTop:38,paddingHorizontal:18,paddingBottom:18,borderTopRightRadius:24,borderBottomRightRadius:24,elevation:18,shadowColor:'#51243A',shadowOffset:{width:8,height:0},shadowOpacity:0.22,shadowRadius:18},drawerHeader:{backgroundColor:PINK,borderRadius:20,padding:18,marginBottom:18,alignItems:'flex-start'},drawerLogo:{width:76,height:76,borderRadius:18,marginBottom:9},drawerBrand:{fontSize:19,fontWeight:'900',letterSpacing:1,color:DEEP,marginTop:6},drawerSubtitle:{fontSize:12,color:'#987080',marginTop:4},drawerItems:{paddingBottom:16},drawerAvatar:{width:30,height:30,borderRadius:15,marginRight:4,borderWidth:1.5,borderColor:'#E8B5C9'},drawerSectionTitle:{fontSize:10,fontWeight:'900',letterSpacing:1.2,color:'#B36F8C',marginTop:15,marginBottom:9,paddingHorizontal:4},drawerAction:{minHeight:48,flexDirection:'row',alignItems:'center',gap:11,paddingHorizontal:13,borderRadius:14,marginBottom:8,backgroundColor:'#FBEAF1',borderWidth:1,borderColor:'#EED5E0'},drawerActionIcon:{fontSize:22,color:DEEP,width:24,textAlign:'center'},drawerActionText:{fontSize:13,fontWeight:'800',color:DEEP,flex:1},drawerActionCount:{fontSize:11,fontWeight:'800',color:'#B36F8C'},chatSessionRow:{flexDirection:'row',alignItems:'center',gap:12,backgroundColor:'#FFFFFF',padding:15,borderRadius:15,marginBottom:9,borderWidth:1,borderColor:'#F2DFE7'},chatSessionTitle:{fontSize:13,fontWeight:'800',color:DEEP},chatSessionDate:{fontSize:10,color:'#A98796',marginTop:5},drawerSettingRow:{flexDirection:'row',alignItems:'center',gap:10,backgroundColor:'#FFFFFF',padding:12,borderRadius:15,marginBottom:9,borderWidth:1,borderColor:'#F2DFE7'},drawerSettingText:{flex:1,minWidth:0},drawerSettingTitle:{fontSize:12,fontWeight:'800',color:DEEP},drawerSettingDescription:{fontSize:10,lineHeight:15,color:'#987080',marginTop:4},drawerItem:{minHeight:52,flexDirection:'row',alignItems:'center',paddingHorizontal:13,borderRadius:14,marginBottom:7,backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#F2DFE7'},drawerItemActive:{backgroundColor:PINK,borderColor:'#D88EAC'},drawerIcon:{fontSize:20,width:34},drawerLabel:{fontSize:14,fontWeight:'700',color:'#806675',flex:1},drawerLabelActive:{color:DEEP},drawerArrow:{fontSize:23,color:'#C17F9D'},drawerFooter:{fontSize:10,color:'#A98796',textAlign:'center',paddingTop:10},
-  memoryButton:{paddingHorizontal:12,paddingVertical:10,borderRadius:13,backgroundColor:'#F7DCE7',flexShrink:0},memoryButtonText:{fontSize:12,fontWeight:'800',color:DEEP},memorySheet:{backgroundColor:PALE,borderTopLeftRadius:26,borderTopRightRadius:26,paddingHorizontal:20,paddingTop:14,maxHeight:'90%',width:'100%'},memorySheetContent:{paddingBottom:30},memoryInput:{minHeight:130,maxHeight:220,textAlignVertical:'top'},memoryCounter:{fontSize:10,color:'#A98796',textAlign:'right',marginTop:-5,marginBottom:12},memoryToggleRow:{flexDirection:'row',alignItems:'center',gap:12,backgroundColor:'#FFFFFF',padding:14,borderRadius:16,marginVertical:12,borderWidth:1,borderColor:'#F2DFE7'},memoryToggleTitle:{fontSize:13,fontWeight:'800',color:DEEP},memoryClearButton:{padding:13,alignItems:'center',marginTop:5},memoryClearText:{fontSize:12,color:'#B36F8C',fontWeight:'700'},
+  memoryButton:{paddingHorizontal:12,paddingVertical:10,borderRadius:13,backgroundColor:'#F7DCE7',flexShrink:0}, musicControls:{flexDirection:'row',justifyContent:'center',alignItems:'center',gap:18,marginTop:18,marginBottom:14},musicControl:{width:54,height:48,borderRadius:16,backgroundColor:'#F7DCE7',alignItems:'center',justifyContent:'center'},musicControlText:{fontSize:22,color:DEEP,fontWeight:'900'},musicOptions:{flexDirection:'row',gap:8},musicTrackRow:{flexDirection:'row',alignItems:'center',paddingVertical:12,paddingHorizontal:10,marginBottom:7,backgroundColor:'#FFFFFF',borderRadius:14,borderWidth:1,borderColor:'#F2DFE7'},musicTrackTitle:{fontSize:13,fontWeight:'800',color:DEEP},memoryButtonText:{fontSize:12,fontWeight:'800',color:DEEP},memorySheet:{backgroundColor:PALE,borderTopLeftRadius:26,borderTopRightRadius:26,paddingHorizontal:20,paddingTop:14,maxHeight:'90%',width:'100%'},memorySheetContent:{paddingBottom:30},memoryInput:{minHeight:130,maxHeight:220,textAlignVertical:'top'},memoryCounter:{fontSize:10,color:'#A98796',textAlign:'right',marginTop:-5,marginBottom:12},memoryToggleRow:{flexDirection:'row',alignItems:'center',gap:12,backgroundColor:'#FFFFFF',padding:14,borderRadius:16,marginVertical:12,borderWidth:1,borderColor:'#F2DFE7'},memoryToggleTitle:{fontSize:13,fontWeight:'800',color:DEEP},memoryClearButton:{padding:13,alignItems:'center',marginTop:5},memoryClearText:{fontSize:12,color:'#B36F8C',fontWeight:'700'},
   reminderSheet:{backgroundColor:PALE,borderTopLeftRadius:26,borderTopRightRadius:26,paddingHorizontal:20,paddingTop:14,paddingBottom:30,maxHeight:'92%',width:'100%'},reminderTitle:{fontSize:23,fontWeight:'900',color:'#63364A',marginTop:8},reminderToggleRow:{flexDirection:'row',alignItems:'center',gap:10,backgroundColor:'#FFFFFF',padding:14,borderRadius:16,marginVertical:16,borderWidth:1,borderColor:'#F2DFE7'},reminderLabel:{fontSize:10,fontWeight:'900',letterSpacing:1.2,color:'#B36F8C',marginTop:8,marginBottom:8},reminderChoiceRow:{flexDirection:'row',flexWrap:'wrap',gap:8,marginBottom:12},reminderChoice:{flexGrow:1,minWidth:100,paddingVertical:12,paddingHorizontal:10,borderRadius:12,backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#F2DFE7',alignItems:'center'},reminderDay:{flexGrow:1,minWidth:38,paddingVertical:11,paddingHorizontal:5,borderRadius:11,backgroundColor:'#FFFFFF',borderWidth:1,borderColor:'#F2DFE7',alignItems:'center'},reminderChoiceActive:{backgroundColor:PINK,borderColor:'#D88EAC'},reminderChoiceText:{fontSize:12,fontWeight:'800',color:DEEP},modalBackdrop:{flex:1,backgroundColor:'rgba(50,20,35,0.35)',justifyContent:'flex-end'},modalSheet:{backgroundColor:PALE,borderTopLeftRadius:28,borderTopRightRadius:28,padding:23,maxHeight:'88%',minHeight:'65%'},close:{alignSelf:'flex-end',padding:8},closeText:{color:DEEP,fontWeight:'700'},storyTitle:{fontSize:27,fontWeight:'900',color:'#63364A',marginTop:12,marginBottom:17},storyText:{fontSize:16,lineHeight:29,color:'#634B57'},endNote:{fontSize:14,fontWeight:'700',color:DEEP,marginTop:24,marginBottom:30}
 });
