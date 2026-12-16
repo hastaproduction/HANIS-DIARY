@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { SafeAreaView, View, Text, TextInput, Pressable, ScrollView, StyleSheet, StatusBar, Modal, Alert, KeyboardAvoidingView, Platform, Switch, BackHandler, Animated, Image, AppState, Linking } from 'react-native';
+import { SafeAreaView, View, Text, TextInput, Pressable, ScrollView, StyleSheet, StatusBar, Modal, Alert, KeyboardAvoidingView, Keyboard, Platform, Switch, BackHandler, Animated, Image, AppState, Linking } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import * as LocalAuthentication from 'expo-local-authentication';
@@ -144,6 +144,8 @@ export default function App() {
   const musicIndexRef = useRef(-1);
   const chatScrollRef = useRef(null);
   const [draft, setDraft] = useState('');
+  const journalScrollRef = useRef(null);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [title, setTitle] = useState('');
   const [selectedStory, setSelectedStory] = useState(null);
   const [search, setSearch] = useState('');
@@ -194,6 +196,17 @@ export default function App() {
   const [voiceFinalTranscript, setVoiceFinalTranscript] = useState('');
   const continuousConversationRef = useRef(false);
   useEffect(() => { continuousConversationRef.current = continuousConversation; }, [continuousConversation]);
+
+  useEffect(() => {
+    const showSubscription = Keyboard.addListener('keyboardDidShow', () => {
+      setKeyboardVisible(true);
+      if (tab === 'Journal') {
+        setTimeout(() => journalScrollRef.current?.scrollToEnd({ animated: true }), 120);
+      }
+    });
+    const hideSubscription = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
+    return () => { showSubscription.remove(); hideSubscription.remove(); };
+  }, [tab]);
 
   useSpeechRecognitionEvent('start', () => {
     if (journalDictationPendingRef.current) {
@@ -1814,15 +1827,13 @@ export default function App() {
   );
 
   const renderJournal = () => (
-    <KeyboardAvoidingView
-      style={styles.page}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : (StatusBar.currentHeight || 0)}
-    >
+    <View style={styles.page}>
       <Header subtitle="Les mots que tu gardes pour toi." />
       <ScrollView
+        ref={journalScrollRef}
         style={{flex: 1}}
         contentContainerStyle={styles.content}
+        onContentSizeChange={() => { if (keyboardVisible) journalScrollRef.current?.scrollToEnd({ animated: false }); }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
       >
@@ -1852,7 +1863,7 @@ export default function App() {
       <Text style={styles.sectionTitle}>Mes pages précédentes</Text>
       {entries.length === 0 ? <Text style={styles.empty}>Tes écrits apparaîtront ici. Ta première page t'attend.</Text> : entries.map(item => <View key={item.id} style={styles.entryCard}><Text style={styles.entryDate}>{item.date}</Text><Text style={styles.cardTitle}>{item.title}</Text>{item.text ? <Text style={styles.body}>{item.text}</Text> : null}{(item.attachments || []).map(media => <View key={media.id} style={styles.savedMediaBlock}>{media.type === 'image' ? <Image source={{ uri: media.uri }} style={styles.savedJournalImage} resizeMode="cover" /> : media.type === 'video' ? <View style={styles.savedVideo}><Video source={{ uri: media.uri }} style={styles.savedVideoPlayer} useNativeControls resizeMode={ResizeMode.CONTAIN} /></View> : <Pressable style={styles.savedAudioButton} onPress={() => toggleJournalAudio(media)}><Text style={styles.savedAudioText}>{playingAudioId === media.id ? 'Ⅱ Pause' : '▶ Écouter la note vocale'}</Text></Pressable>}</View>)}<Pressable accessibilityRole="button" onPress={() => editEntry(item)} style={styles.entryEditButton}><Text style={styles.entryEditText}>✎ Modifier cette page</Text></Pressable></View>)}
     </ScrollView>
-    </KeyboardAvoidingView>
+    </View>
   );
 
   const renderGallery = () => {
@@ -1970,11 +1981,7 @@ export default function App() {
   );
 
   const renderHaniAI = () => (
-    <KeyboardAvoidingView
-      style={styles.chatScreen}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      keyboardVerticalOffset={0}
-    >
+    <View style={styles.chatScreen}>
       <View style={{ flex: 1 }}>
       <View style={styles.chatHeader}>
         <View style={styles.chatHeaderTop}>
@@ -2128,7 +2135,7 @@ export default function App() {
           </ScrollView>
         </View>
       </Modal>
-    </KeyboardAvoidingView>
+    </View>
   );
   const screens = {'Accueil':renderHome, 'Journal':renderJournal, 'Galerie':renderGallery, 'Chronologie':renderTimeline, 'Livre de vie':renderLifeBook, 'Carte des souvenirs':renderMemoryMap, 'Motivation':renderMotivation, 'Humeur':renderMood, 'Mes rêves':renderDreams, 'Lettres':renderLetters, 'HANI AI':renderHaniAI};
 
@@ -2205,7 +2212,13 @@ export default function App() {
     <SafeAreaView style={[styles.safe, { backgroundColor: themePalette.background }]}>
       <StatusBar barStyle="dark-content" backgroundColor={themePalette.background} />
       {torchEnabled && <CameraView style={styles.torchCamera} facing="back" enableTorch active onCameraReady={() => {}} />}
-      <View style={[styles.main, { backgroundColor: themePalette.background }]}>{screens[tab]()}</View>
+      <KeyboardAvoidingView
+        style={[styles.main, { backgroundColor: themePalette.background }]}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : (StatusBar.currentHeight || 0)}
+      >
+        {screens[tab]()}
+      </KeyboardAvoidingView>
       <Modal visible={drawerVisible} animationType="none" transparent onRequestClose={() => setDrawerVisible(false)}>
         <View style={styles.drawerBackdrop}>
           <Animated.View pointerEvents="none" style={[styles.drawerScrimLayer, { opacity: drawerBackdropOpacity }]} />
