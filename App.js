@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { SafeAreaView, View, Text, TextInput, Pressable, ScrollView, StyleSheet, StatusBar, Modal, Alert, KeyboardAvoidingView, Keyboard, Platform, Switch, BackHandler, Animated, Image, AppState, Linking } from 'react-native';
+import { SafeAreaView, View, Text, TextInput, Pressable, ScrollView, StyleSheet, StatusBar, Modal, Alert, KeyboardAvoidingView, Keyboard, Platform, findNodeHandle, Switch, BackHandler, Animated, Image, AppState, Linking } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import * as LocalAuthentication from 'expo-local-authentication';
@@ -145,6 +145,8 @@ export default function App() {
   const chatScrollRef = useRef(null);
   const [draft, setDraft] = useState('');
   const journalScrollRef = useRef(null);
+  const journalDraftInputRef = useRef(null);
+  const [draftInputHeight, setDraftInputHeight] = useState(155);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [title, setTitle] = useState('');
   const [selectedStory, setSelectedStory] = useState(null);
@@ -200,9 +202,6 @@ export default function App() {
   useEffect(() => {
     const showSubscription = Keyboard.addListener('keyboardDidShow', () => {
       setKeyboardVisible(true);
-      if (tab === 'Journal') {
-        setTimeout(() => journalScrollRef.current?.scrollToEnd({ animated: true }), 120);
-      }
     });
     const hideSubscription = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
     return () => { showSubscription.remove(); hideSubscription.remove(); };
@@ -1833,7 +1832,6 @@ export default function App() {
         ref={journalScrollRef}
         style={{flex: 1}}
         contentContainerStyle={styles.content}
-        onContentSizeChange={() => { if (keyboardVisible) journalScrollRef.current?.scrollToEnd({ animated: false }); }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
       >
@@ -1844,7 +1842,28 @@ export default function App() {
       <Pressable style={styles.mediaActionButton} onPress={captureCurrentPlace}><Text style={styles.mediaActionText}>📍 Ma position actuelle</Text></Pressable>
       {placeCoordsDraft && <Text style={styles.recordingHint}>Position GPS associée à ce souvenir.</Text>}
       <TextInput value={title} onChangeText={setTitle} placeholder="Donne un titre à ta journée..." placeholderTextColor="#A98796" style={styles.input} />
-      <TextInput value={draft} onChangeText={setDraft} placeholder="Raconte ta journée, tes pensées, tes petites victoires..." placeholderTextColor="#A98796" multiline textAlignVertical="top" style={[styles.input, styles.textArea]} />
+      <TextInput
+        ref={journalDraftInputRef}
+        value={draft}
+        onChangeText={setDraft}
+        placeholder="Raconte ta journée, tes pensées, tes petites victoires..."
+        placeholderTextColor="#A98796"
+        multiline
+        textAlignVertical="top"
+        scrollEnabled={draftInputHeight >= 320}
+        onFocus={() => {
+          setTimeout(() => {
+            const inputNode = findNodeHandle(journalDraftInputRef.current);
+            if (inputNode) journalScrollRef.current?.scrollResponderScrollNativeHandleToKeyboard(inputNode, 120, true);
+          }, 180);
+        }}
+        onContentSizeChange={event => {
+          const contentHeight = event.nativeEvent.contentSize.height + 24;
+          setDraftInputHeight(Math.max(155, Math.min(320, contentHeight)));
+        }}
+        style={[styles.input, styles.textArea, { height: draftInputHeight }]}
+        accessibilityLabel="Texte de mon journal"
+      />
       <View style={styles.mediaActions}>
         <Pressable style={[styles.mediaActionButton, journalDictation && styles.mediaActionRecording]} onPress={toggleJournalDictation}><Text style={styles.mediaActionText}>{journalDictation ? '■ Arrêter la dictée' : '🗣 Dicter mon texte'}</Text></Pressable>
         <Pressable style={styles.mediaActionButton} onPress={() => assistJournalWriting('correct')} disabled={writingAssistBusy}><Text style={styles.mediaActionText}>{writingAssistBusy ? 'HANI AI travaille…' : '✓ Corriger'}</Text></Pressable>
