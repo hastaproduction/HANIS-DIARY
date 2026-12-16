@@ -737,7 +737,7 @@ export default function App() {
     const userMessage = { id: String(Date.now()), role: 'user', text: message };
     let effectiveMemory = haniMemory;
     const requestedMemory = extractExplicitMemory(message);
-    const stableMemory = requestedMemory || extractStableMemory(message);
+    const stableMemory = requestedMemory; // Les préférences ne sont jamais enregistrées sans demande explicite.
     if (stableMemory) {
       const normalized = stableMemory.toLocaleLowerCase().replace(/[.!?]+$/, '');
       const alreadyKnown = haniMemory.split('\n').some(line =>
@@ -812,6 +812,52 @@ export default function App() {
       AsyncStorage.setItem('hani_ai_chat_history', JSON.stringify(nextMessages.filter(item => item.id !== 'welcome').slice(-60))).catch(() => {});
       if (autoSpeak) speakHaniReply(message, assistantItem.id);
     };
+
+    // Mémoire personnelle : consultation et oubli à la demande, sans envoyer ces commandes à Gemini.
+    if (/^(?:qu est ce que tu sais de moi|que sais tu de moi|qu est ce que tu as retenu|montre|affiche|lis|consulte) (?:sur moi|ma memoire|tes souvenirs sur moi)?$/.test(normalized) ||
+        /^(?:montre|affiche|consulte) ma memoire$/.test(normalized)) {
+      const facts = haniMemory.split('\\n').map(line => line.replace(/^\\s*[-•]\\s*/, '').trim()).filter(Boolean);
+      confirmReply(facts.length
+        ? 'Voici ce que j’ai mémorisé à ta demande :\\n' + facts.map((fact, index) => (index + 1) + '. ' + fact).join('\\n')
+        : 'Ma mémoire personnelle est encore vide. Tu peux me dire « Souviens-toi que… » pour y ajouter une information.');
+      return true;
+    }
+    const forgetMatch = normalized.match(/^(?:oublie|efface de ta memoire|supprime de ta memoire|retire de ta memoire) (?:que )?(.+)$/);
+    if (forgetMatch) {
+      const query = forgetMatch[1].trim();
+      const before = haniMemory.split('\\n').filter(Boolean);
+      const remaining = before.filter(line => !line.toLocaleLowerCase('fr-FR').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').includes(query));
+      if (remaining.length === before.length) {
+        confirmReply('Je n’ai trouvé aucun souvenir correspondant à « ' + query + ' ». Tu peux consulter ma mémoire pour vérifier les informations enregistrées.');
+      } else {
+        const nextMemory = remaining.join('\\n').slice(-5000);
+        try {
+          await AsyncStorage.setItem('hani_ai_personal_memory', nextMemory);
+          setHaniMemory(nextMemory);
+          setMemoryDraft(nextMemory);
+          confirmReply('C’est fait : j’ai retiré de ma mémoire le souvenir correspondant à « ' + query + ' ».');
+        } catch (error) {
+          confirmReply('Je n’ai pas pu modifier la mémoire sur cet appareil. Réessaie.');
+        }
+      }
+      return true;
+    }
+    if (/^(?:efface|supprime|vide) toute ma memoire$/.test(normalized)) {
+      Alert.alert('Effacer toute la mémoire ?', 'Cette action supprimera les informations personnelles mémorisées localement par HANI AI. Elle ne supprimera pas les conversations archivées.', [
+        { text: 'Annuler', style: 'cancel' },
+        { text: 'Effacer', style: 'destructive', onPress: async () => {
+          try {
+            await AsyncStorage.removeItem('hani_ai_personal_memory');
+            setHaniMemory('');
+            setMemoryDraft('');
+            confirmReply('Toute ma mémoire personnelle locale a été effacée.');
+          } catch (error) {
+            confirmReply('Je n’ai pas réussi à effacer ma mémoire. Réessaie.');
+          }
+        }}
+      ]);
+      return true;
+    }
 
     // Actions Android explicites : ouverture d'applications et écrans de réglages.
     const openExternalDestination = async (label, urls) => {
@@ -1937,7 +1983,7 @@ export default function App() {
           <ScrollView style={styles.memorySheet} contentContainerStyle={styles.memorySheetContent} keyboardShouldPersistTaps="handled">
             <Pressable style={styles.close} onPress={() => setMemoryModalVisible(false)}><Text style={styles.closeText}>Fermer ✕</Text></Pressable>
             <Text style={styles.storyTitle}>La mémoire de HANI AI 🧠</Text>
-            <Text style={styles.body}>Écris ici les informations que tu souhaites conserver. Tu peux aussi envoyer dans le chat « Souviens-toi que… » ou « Retiens que… » : HANI AI ajoutera cette information à sa mémoire locale. Seuls ces ordres explicites déclenchent l’enregistrement automatique. Tu peux tout modifier ou effacer quand tu veux.</Text>
+            <Text style={styles.body}>Écris ici les informations que tu souhaites conserver. Tu peux dire « Souviens-toi que… » ou « Retiens que… » pour ajouter un souvenir. HANI IA ne mémorise plus automatiquement les préférences ordinaires : elle attend une demande explicite. Dis « Qu’est-ce que tu sais de moi ? » pour consulter ta mémoire, « Oublie… » pour retirer un souvenir précis, ou « Efface toute ma mémoire » pour tout supprimer après confirmation. Tu peux aussi modifier ces informations ici.</Text>
             <TextInput value={memoryDraft} onChangeText={setMemoryDraft} multiline textAlignVertical="top" maxLength={5000} placeholder="Ex. J'aime les réponses courtes et douces..." placeholderTextColor="#A98796" style={[styles.input, styles.memoryInput]} />
             <Text style={styles.memoryCounter}>{memoryDraft.length}/5000 caractères · Conservée sur cet appareil</Text>
             <View style={styles.memoryToggleRow}>
