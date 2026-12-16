@@ -682,8 +682,7 @@ export default function App() {
       if (autoSpeak) speakHaniReply(message, assistantItem.id);
     };
 
-    // Actions Android explicites : HANI ouvre une application ou un écran système,
-    // sans essayer de contourner les protections du système.
+    // Actions Android explicites : ouverture d'applications et écrans de réglages.
     const openExternalDestination = async (label, urls) => {
       for (const url of urls) {
         try {
@@ -698,7 +697,7 @@ export default function App() {
       return true;
     };
 
-    const deviceAppMatch = normalized.match(/^(?:ouvre|lance|demarre|va sur|ouvre moi|lance moi) (?:l application |l appli |application |appli |le |la |l )?(whatsapp|what s app|youtube|facebook|instagram|chrome|navigateur|telephone|appareil photo|camera|galerie du telephone|messages|sms|cartes|google maps)$/);
+    const deviceAppMatch = normalized.match(/^(?:ouvre|lance|demarre|va sur|ouvre moi|lance moi) (?:l application |l appli |application |appli |le |la |l )?(whatsapp|what s app|youtube|facebook|instagram|chrome|navigateur|telephone|appareil photo|camera|galerie du telephone|messages|sms|cartes|google maps|telegram|tiktok|gmail|google|play store|spotify|chatgpt|drive|google drive|calendrier|agenda|contacts|horloge|calculatrice)$/);
     if (deviceAppMatch) {
       const target = deviceAppMatch[1];
       if (target === 'appareil photo' || target === 'camera') {
@@ -731,9 +730,44 @@ export default function App() {
         'messages': ['sms:'],
         'sms': ['sms:'],
         'cartes': ['geo:0,0?q=', 'https://maps.google.com/'],
-        'google maps': ['geo:0,0?q=', 'https://maps.google.com/']
+        'google maps': ['geo:0,0?q=', 'https://maps.google.com/'],
+        'telegram': ['tg://resolve', 'https://t.me/'],
+        'tiktok': ['snssdk1233://', 'https://www.tiktok.com/'],
+        'gmail': ['googlegmail://', 'mailto:'],
+        'google': ['google://', 'https://www.google.com/'],
+        'play store': ['market://', 'https://play.google.com/store'],
+        'spotify': ['spotify://', 'https://open.spotify.com/'],
+        'chatgpt': ['chatgpt://', 'https://chatgpt.com/'],
+        'drive': ['googledrive://', 'https://drive.google.com/'],
+        'google drive': ['googledrive://', 'https://drive.google.com/'],
+        'calendrier': ['content://com.android.calendar/time/', 'https://calendar.google.com/'],
+        'agenda': ['content://com.android.calendar/time/', 'https://calendar.google.com/'],
+        'contacts': ['content://contacts/people/'],
+        'horloge': ['alarm://', 'https://support.google.com/clock/'],
+        'calculatrice': ['calculator://', 'https://www.google.com/search?q=calculatrice']
       };
-      return openExternalDestination(target === 'telephone' ? 'le composeur téléphonique' : target, destinations[target]);
+      const labels = { telephone: 'le composeur téléphonique', messages: 'les messages', sms: 'les messages', cartes: 'Google Maps', drive: 'Google Drive', agenda: 'le calendrier' };
+      return openExternalDestination(labels[target] || target, destinations[target]);
+    }
+
+    const androidSettings = [
+      { pattern: /^(?:ouvre|affiche|va dans|montre)(?: moi)? (?:les )?(?:parametres|reglages) (?:du )?(?:wifi|wi fi|reseau|reseaux sans fil)$/, action: 'android.settings.WIFI_SETTINGS', label: 'les réglages Wi-Fi' },
+      { pattern: /^(?:ouvre|affiche|va dans|montre)(?: moi)? (?:les )?(?:parametres|reglages) bluetooth$/, action: 'android.settings.BLUETOOTH_SETTINGS', label: 'les réglages Bluetooth' },
+      { pattern: /^(?:ouvre|affiche|va dans|montre)(?: moi)? (?:les )?(?:parametres|reglages) (?:de )?localisation$/, action: 'android.settings.LOCATION_SOURCE_SETTINGS', label: 'les réglages de localisation' },
+      { pattern: /^(?:ouvre|affiche|va dans|montre)(?: moi)? (?:les )?(?:parametres|reglages) (?:du )?son$/, action: 'android.settings.SOUND_SETTINGS', label: 'les réglages du son' },
+      { pattern: /^(?:ouvre|affiche|va dans|montre)(?: moi)? (?:les )?(?:parametres|reglages) (?:de )?l affichage$/, action: 'android.settings.DISPLAY_SETTINGS', label: 'les réglages de l’affichage' },
+      { pattern: /^(?:ouvre|affiche|va dans|montre)(?: moi)? (?:les )?(?:parametres|reglages) (?:de )?la batterie$/, action: 'android.settings.BATTERY_SAVER_SETTINGS', label: 'les réglages de la batterie' },
+      { pattern: /^(?:ouvre|affiche|va dans|montre)(?: moi)? (?:les )?(?:parametres|reglages) des applications$/, action: 'android.settings.APPLICATION_SETTINGS', label: 'les réglages des applications' }
+    ];
+    const requestedAndroidSettings = androidSettings.find(item => item.pattern.test(normalized));
+    if (requestedAndroidSettings) {
+      try {
+        await Linking.sendIntent(requestedAndroidSettings.action);
+        confirmReply("J’ouvre " + requestedAndroidSettings.label + ". Tu peux effectuer le changement directement dans Android.");
+      } catch (error) {
+        confirmReply("Android n’a pas permis d’ouvrir " + requestedAndroidSettings.label + " depuis cette version du téléphone.");
+      }
+      return true;
     }
 
     if (/^(?:ouvre|affiche|va dans|montre)(?: moi)? (?:les )?(?:parametres|reglages) (?:du telephone|android|systeme)$/.test(normalized)) {
