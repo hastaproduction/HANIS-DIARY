@@ -188,6 +188,7 @@ export default function App() {
   const [autoSpeak, setAutoSpeak] = useState(true);
   const [continuousConversation, setContinuousConversation] = useState(false);
   const [voiceStudioVisible, setVoiceStudioVisible] = useState(false);
+  const [haniGuideVisible, setHaniGuideVisible] = useState(false);
   const [availableSpeechVoices, setAvailableSpeechVoices] = useState([]);
   const [voiceSettings, setVoiceSettings] = useState({ voice: null, language: 'fr-FR', rate: 0.94, pitch: 1.02, tone: 'douce' });
   const [voiceFinalTranscript, setVoiceFinalTranscript] = useState('');
@@ -350,6 +351,7 @@ export default function App() {
   useEffect(() => {
     if (authMode !== 'unlocked') return undefined;
     const onHardwareBack = () => {
+      if (haniGuideVisible) { setHaniGuideVisible(false); return true; }
       if (voiceStudioVisible) { setVoiceStudioVisible(false); return true; }
       if (summaryModalVisible) { setSummaryModalVisible(false); return true; }
       if (memoryModalVisible) { setMemoryModalVisible(false); return true; }
@@ -2071,6 +2073,37 @@ export default function App() {
           </View>
         </View>
       </Modal>
+      <Modal visible={haniGuideVisible} animationType="slide" transparent onRequestClose={() => setHaniGuideVisible(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.memorySheet, { maxHeight: '92%' }]}>
+            <Pressable style={styles.close} onPress={() => setHaniGuideVisible(false)}><Text style={styles.closeText}>Fermer ✕</Text></Pressable>
+            <Text style={styles.storyTitle}>Mode d'emploi de HANI IA 📘</Text>
+            <Text style={styles.body}>Découvre comment utiliser HANI, lui parler et profiter de ses outils. Les commandes vocales peuvent être dites naturellement ou écrites dans la conversation.</Text>
+            <ScrollView style={{ maxHeight: 560 }} contentContainerStyle={{ paddingBottom: 28 }} showsVerticalScrollIndicator={true}>
+              <Text style={styles.drawerSectionTitle}>1. COMMENCER UNE CONVERSATION</Text>
+              <Text style={styles.body}>Ouvre HANI AI depuis le menu, écris ton message dans la barre en bas puis appuie sur Envoyer. Pour parler, touche le bouton du microphone, autorise l'accès au micro et prononce ta demande en français.</Text>
+              <Text style={styles.drawerSectionTitle}>2. COMMANDES DE NAVIGATION</Text>
+              <Text style={styles.body}>Exemples : « Ouvre mon journal », « Va à l'accueil », « Ouvre mes rêves », « Affiche mes lettres », « Retour ». HANI peut ouvrir les rubriques disponibles dans l'application.</Text>
+              <Text style={styles.drawerSectionTitle}>3. MUSIQUE ET PLAYLIST 🎵</Text>
+              <Text style={styles.body}>Importe tes chansons dans Playlist. Tu peux ensuite dire : « Joue une chanson », « Mets en pause », « Reprends la musique », « Chanson suivante », « Chanson précédente », « Active le mode aléatoire » ou « Répète la chanson ». La lecture utilise les fichiers ajoutés à ta playlist.</Text>
+              <Text style={styles.drawerSectionTitle}>4. LAMPE TORCHE 🔦</Text>
+              <Text style={styles.body}>Selon les autorisations et la compatibilité du téléphone, dis « Allume la lampe torche » ou « Éteins la lampe torche ». Si Android demande une autorisation, accepte-la.</Text>
+              <Text style={styles.drawerSectionTitle}>5. STUDIO VOCAL 🎙️</Text>
+              <Text style={styles.body}>Dans le menu latéral de HANI AI, ouvre Studio vocal HANI. Choisis un ton (doux, professionnel, joyeux, mystérieux ou direct), actualise les voix installées puis sélectionne une voix française disponible. Ajuste la vitesse et la hauteur, puis utilise l'aperçu. Les voix dépendent du moteur vocal installé sur Android.</Text>
+              <Text style={styles.drawerSectionTitle}>6. LECTURE ET CONVERSATION VOCALES</Text>
+              <Text style={styles.body}>Active Lecture vocale automatique pour entendre les réponses de HANI. Conversation continue permet d'enchaîner les demandes vocales. Tu peux désactiver ces options depuis les réglages de HANI AI.</Text>
+              <Text style={styles.drawerSectionTitle}>7. MÉMOIRE 🧠</Text>
+              <Text style={styles.body}>Ouvre Mémoire pour consulter ou modifier les informations conservées. Pour ajouter un souvenir, demande explicitement : « HANI, souviens-toi que… ». Pour connaître les souvenirs enregistrés, demande-lui ce qu'elle sait de toi. N'y enregistre pas de mots de passe ni d'informations sensibles.</Text>
+              <Text style={styles.drawerSectionTitle}>8. CONSEILS SI UNE COMMANDE NE FONCTIONNE PAS</Text>
+              <Text style={styles.body}>Parle clairement, vérifie la connexion Internet pour les réponses IA, autorise le microphone ou la caméra si nécessaire, et vérifie que ta playlist contient des fichiers audio. Certaines fonctions dépendent des capacités et des réglages de ton téléphone.</Text>
+              <View style={{ backgroundColor: PINK, borderRadius: 16, padding: 14, marginTop: 12 }}>
+                <Text style={styles.drawerSettingTitle}>Astuce 💗</Text>
+                <Text style={styles.body}>Tu peux écrire les mêmes commandes que celles que tu prononces. HANI comprend aussi les formulations naturelles : pas besoin de réciter une phrase exacte.</Text>
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
       <Modal visible={memoryModalVisible} animationType="slide" transparent onRequestClose={() => setMemoryModalVisible(false)}>
         <View style={styles.modalBackdrop}>
           <ScrollView style={styles.memorySheet} contentContainerStyle={styles.memorySheetContent} keyboardShouldPersistTaps="handled">
@@ -2213,6 +2246,7 @@ export default function App() {
                 <Text style={styles.drawerActionCount}>{reminderEnabled ? reminderTime : 'Off'}</Text>
               </Pressable>
               {tab === 'HANI AI' && <>
+                <Pressable style={styles.drawerAction} onPress={() => { setDrawerVisible(false); setHaniGuideVisible(true); }}><Text style={styles.drawerActionIcon}>📘</Text><Text style={styles.drawerActionText}>Mode d'emploi de HANI IA</Text><Text style={styles.drawerActionCount}>›</Text></Pressable>
                 <Pressable style={styles.drawerAction} onPress={startNewConversation}><Text style={styles.drawerActionIcon}>＋</Text><Text style={styles.drawerActionText}>Nouvelle conversation</Text></Pressable>
                 <Pressable style={styles.drawerAction} onPress={() => { setDrawerVisible(false); setChatHistoryVisible(true); }}><Text style={styles.drawerActionIcon}>◷</Text><Text style={styles.drawerActionText}>Mes conversations</Text><Text style={styles.drawerActionCount}>{chatSessions.length}</Text></Pressable>
                 <Text style={styles.drawerSectionTitle}>RÉGLAGES DE HANI AI</Text>
