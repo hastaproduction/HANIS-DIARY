@@ -644,33 +644,48 @@ export default function App() {
     } catch (error) {}
     setPlayingAudioId(null);
   };
-  const playMusicAt = async (index) => {
-    if (!musicPlaylist.length) {
-      Alert.alert('Playlist vide', 'Ajoute d’abord des chansons depuis les fichiers audio de ton téléphone.');
-      return;
+  const getAvailableMusicPlaylist = async () => {
+    if (musicPlaylist.length) return musicPlaylist;
+    try {
+      const raw = await AsyncStorage.getItem('hani_ai_music_playlist');
+      const saved = raw ? JSON.parse(raw) : [];
+      const valid = Array.isArray(saved) ? saved.filter(item => item?.uri && item?.id) : [];
+      if (valid.length) setMusicPlaylist(valid);
+      return valid;
+    } catch (error) {
+      return [];
     }
-    const safeIndex = ((index % musicPlaylist.length) + musicPlaylist.length) % musicPlaylist.length;
-    const track = musicPlaylist[safeIndex];
+  };
+  const playMusicAt = async (index, playlistOverride = musicPlaylist) => {
+    const playlist = playlistOverride;
+    if (!playlist.length) {
+      Alert.alert('Playlist vide', 'Ajoute d’abord des chansons depuis les fichiers audio de ton téléphone.');
+      return false;
+    }
+    const safeIndex = ((index % playlist.length) + playlist.length) % playlist.length;
+    const track = playlist[safeIndex];
     try {
       await stopLocalMusic();
       const created = await Audio.Sound.createAsync({ uri: track.uri }, { shouldPlay: true, volume: 1 }, status => {
         if (!status.isLoaded || !status.didJustFinish) return;
-        if (musicRepeatRef.current) playMusicAt(musicIndexRef.current);
-        else if (musicShuffleRef.current && musicPlaylist.length > 1) {
+        if (musicRepeatRef.current) playMusicAt(musicIndexRef.current, playlist);
+        else if (musicShuffleRef.current && playlist.length > 1) {
           let next = musicIndexRef.current;
-          while (next === musicIndexRef.current) next = Math.floor(Math.random() * musicPlaylist.length);
-          playMusicAt(next);
-        } else if (musicIndexRef.current < musicPlaylist.length - 1) playMusicAt(musicIndexRef.current + 1);
+          while (next === musicIndexRef.current) next = Math.floor(Math.random() * playlist.length);
+          playMusicAt(next, playlist);
+        } else if (musicIndexRef.current < playlist.length - 1) playMusicAt(musicIndexRef.current + 1, playlist);
         else setPlayingAudioId(null);
       });
       audioPlaybackRef.current = created.sound;
       musicIndexRef.current = safeIndex;
       setMusicCurrentIndex(safeIndex);
       setPlayingAudioId(track.id);
+      return true;
     } catch (error) {
       audioPlaybackRef.current = null;
       setPlayingAudioId(null);
       Alert.alert('Lecture impossible', 'Ce fichier audio ne peut pas être lu. Essaie un autre format audio.');
+      return false;
     }
   };
   const toggleLocalMusic = async () => {
@@ -834,16 +849,29 @@ export default function App() {
       return true;
     }
 
-    // Commandes de la playlist locale, disponibles à l’écrit et à la voix.
+    // Commandes de la playlist locale : HANI recharge les titres sauvegardés à la demande.
     if (/^(?:ouvre|affiche|montre|gere) (?:ma )?(?:playlist|mes chansons|ma musique)$/.test(normalized)) {
-      setMusicModalVisible(true); confirmReply('J’ouvre ta playlist musicale locale.'); return true;
+      const available = await getAvailableMusicPlaylist();
+      setMusicModalVisible(true);
+      confirmReply(available.length ? 'J’ouvre ta playlist. J’ai retrouvé ' + available.length + ' chanson(s).' : 'Ta playlist est vide. Importe tes chansons une première fois.');
+      return true;
     }
     if (/^(?:ajoute|importer|importe|selectionne|selectionner) (?:des )?(?:chansons|musiques|fichiers audio)(?: a ma playlist| dans ma playlist)?$/.test(normalized)) {
       setMusicModalVisible(true); importMusicFiles(); confirmReply('Choisis les chansons stockées sur ton téléphone pour les ajouter à ta playlist.'); return true;
     }
     if (/^(?:joue|lance|demarre) (?:ma )?(?:playlist|mes chansons|ma musique)$/.test(normalized)) {
-      if (!musicPlaylist.length) confirmReply('Ta playlist est vide. Dis « ajoute des chansons » pour importer tes fichiers audio.');
-      else { await playMusicAt(musicCurrentIndex >= 0 ? musicCurrentIndex : 0); confirmReply('Je lance ta playlist musicale locale.'); }
+      const available = await getAvailableMusicPlaylist();
+      if (!available.length) confirmReply('Ta playlist est vide. Importe tes chansons une seule fois depuis ton téléphone.');
+      else if (await playMusicAt(musicCurrentIndex >= 0 ? musicCurrentIndex : 0, available)) confirmReply('Je lance ta playlist musicale locale.');
+      return true;
+    }
+    if (/^(?:joue|lance|demarre) (?:moi )?(?:une chanson|un morceau)(?: au hasard| aleatoire| de ma playlist)?$/.test(normalized)) {
+      const available = await getAvailableMusicPlaylist();
+      if (!available.length) confirmReply('Je ne trouve aucune chanson dans ta playlist. Importe tes morceaux une première fois.');
+      else {
+        const index = available.length === 1 ? 0 : Math.floor(Math.random() * available.length);
+        if (await playMusicAt(index, available)) confirmReply('Je lance ' + available[index].title + ' depuis ta playlist.');
+      }
       return true;
     }
     if (/^(?:mets|met|mettre)? ?(?:en pause|pause)(?: la musique| la chanson| ma playlist)?$/.test(normalized)) {
@@ -853,25 +881,39 @@ export default function App() {
     }
     if (/^(?:reprends|reprendre|continue|relance)(?: la musique| la chanson| ma playlist| la lecture)?$/.test(normalized)) {
       if (audioPlaybackRef.current) { try { await audioPlaybackRef.current.playAsync(); confirmReply('Je reprends ta musique.'); } catch (error) { confirmReply('Je ne peux pas reprendre cette chanson.'); } }
-      else if (musicPlaylist.length) { await playMusicAt(musicCurrentIndex >= 0 ? musicCurrentIndex : 0); confirmReply('Je reprends ta playlist.'); }
-      else confirmReply('Ta playlist est vide. Importe d’abord tes chansons.');
+      else {
+        const available = await getAvailableMusicPlaylist();
+        if (available.length && await playMusicAt(musicCurrentIndex >= 0 ? musicCurrentIndex : 0, available)) confirmReply('Je reprends ta playlist.');
+        else confirmReply('Ta playlist est vide. Importe d’abord tes chansons.');
+      }
       return true;
     }
-    if (/^(?:chanson suivante|morceau suivant|piste suivante|suivant)$/.test(normalized)) { await skipMusic(1); confirmReply('Je passe à la chanson suivante.'); return true; }
-    if (/^(?:chanson precedente|morceau precedent|piste precedente|precedent)$/.test(normalized)) { await skipMusic(-1); confirmReply('Je reviens à la chanson précédente.'); return true; }
+    if (/^(?:chanson suivante|morceau suivant|piste suivante|suivant)$/.test(normalized)) {
+      const available = await getAvailableMusicPlaylist();
+      if (available.length) { await playMusicAt(musicCurrentIndex < 0 ? 0 : musicCurrentIndex + 1, available); confirmReply('Je passe à la chanson suivante.'); }
+      else confirmReply('Ta playlist est vide.');
+      return true;
+    }
+    if (/^(?:chanson precedente|morceau precedent|piste precedente|precedent)$/.test(normalized)) {
+      const available = await getAvailableMusicPlaylist();
+      if (available.length) { await playMusicAt(musicCurrentIndex < 0 ? 0 : musicCurrentIndex - 1, available); confirmReply('Je reviens à la chanson précédente.'); }
+      else confirmReply('Ta playlist est vide.');
+      return true;
+    }
     if (/^(?:lecture aleatoire|active le mode aleatoire|desactive le mode aleatoire)$/.test(normalized)) {
       const next = !musicShuffleRef.current; musicShuffleRef.current = next; setMusicShuffle(next);
       confirmReply(next ? 'La lecture aléatoire est activée.' : 'La lecture aléatoire est désactivée.'); return true;
     }
-    if (/^(?:repete|repeter|active la repetition|desactive la repetition)$/.test(normalized)) {
+    if (/^(?:repete la chanson|active la repetition|desactive la repetition)$/.test(normalized)) {
       const next = !musicRepeatRef.current; musicRepeatRef.current = next; setMusicRepeat(next);
-      confirmReply(next ? 'La répétition de la chanson est activée.' : 'La répétition est désactivée.'); return true;
+      confirmReply(next ? 'La répétition est activée.' : 'La répétition est désactivée.'); return true;
     }
     const musicMatch = normalized.match(/^(?:joue|lance|mets) (?:la chanson )?(.+)$/);
-    if (musicMatch && !/^(?:ma playlist|la musique|une chanson|la chanson)$/.test(musicMatch[1])) {
+    if (musicMatch && !/^(?:ma playlist|la musique|une chanson|un morceau|la chanson)$/.test(musicMatch[1])) {
       const query = musicMatch[1].trim();
-      const index = musicPlaylist.findIndex(item => item.title.toLocaleLowerCase('fr-FR').includes(query));
-      if (index >= 0) { await playMusicAt(index); confirmReply('Je lance ' + musicPlaylist[index].title + '.'); }
+      const available = await getAvailableMusicPlaylist();
+      const index = available.findIndex(item => item.title.toLocaleLowerCase('fr-FR').includes(query));
+      if (index >= 0 && await playMusicAt(index, available)) confirmReply('Je lance ' + available[index].title + '.');
       else confirmReply('Je ne trouve pas « ' + query + ' » dans ta playlist locale. Vérifie le nom ou importe le fichier audio.');
       return true;
     }
