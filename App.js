@@ -14,6 +14,7 @@ import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import MapView, { Marker, UrlTile } from 'react-native-maps';
 import { Audio, Video, ResizeMode } from 'expo-av';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import { stories } from './src/stories';
 
 const PINK = '#F7DCE7';
@@ -64,6 +65,8 @@ const cleanHaniReply = (value) => String(value || '')
 
 export default function App() {
   const [tab, setTab] = useState('Accueil');
+  const [torchEnabled, setTorchEnabled] = useState(false);
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const [launchVisible, setLaunchVisible] = useState(true);
   const launchOpacity = useRef(new Animated.Value(0)).current;
   const launchScale = useRef(new Animated.Value(0.72)).current;
@@ -697,7 +700,60 @@ export default function App() {
       return true;
     };
 
-    const deviceAppMatch = normalized.match(/^(?:ouvre|lance|demarre|va sur|ouvre moi|lance moi) (?:l application |l appli |application |appli |le |la |l )?(whatsapp|what s app|youtube|facebook|instagram|chrome|navigateur|telephone|appareil photo|camera|galerie du telephone|messages|sms|cartes|google maps|telegram|tiktok|gmail|google|play store|spotify|chatgpt|drive|google drive|calendrier|agenda|contacts|horloge|calculatrice)$/);
+    // Lampe torche : CameraView garde une session caméra discrète uniquement pendant l’éclairage.
+    if (/^(?:allume|active|mets|met|demarre|demarre la) (?:la )?(?:lampe torche|torche|flash)$/.test(normalized)) {
+      try {
+        const permission = cameraPermission?.granted ? cameraPermission : await requestCameraPermission();
+        if (!permission?.granted) {
+          confirmReply("J’ai besoin de l’autorisation caméra pour allumer la lampe torche. Autorise-la dans Android puis réessaie.");
+          return true;
+        }
+        setTorchEnabled(true);
+        confirmReply("J’allume la lampe torche.");
+      } catch (error) {
+        confirmReply("Je n’ai pas pu activer la lampe torche. Vérifie l’autorisation caméra.");
+      }
+      return true;
+    }
+    if (/^(?:eteins|desactive|arrete|coupe) (?:la )?(?:lampe torche|torche|flash)$/.test(normalized)) {
+      setTorchEnabled(false);
+      confirmReply("J’éteins la lampe torche.");
+      return true;
+    }
+
+    // Lecture musicale : ouvrir Spotify directement sur une recherche de titre.
+    const musicMatch = normalized.match(/^(?:joue|jouer|lance|mets|met|fais jouer) (?:moi )?(?:une chanson|la chanson|un morceau|de la musique|la musique)(?: de)?(?:\s+(.+))?$/);
+    if (musicMatch) {
+      const query = (musicMatch[1] || '').trim();
+      const spotifyUrl = query
+        ? 'https://open.spotify.com/search/' + encodeURIComponent(query)
+        : 'https://open.spotify.com/';
+      return openExternalDestination(query ? 'Spotify pour rechercher « ' + query + ' »' : 'Spotify', [spotifyUrl, 'https://music.youtube.com/']);
+    }
+    if (/^(?:mets )?(?:en pause|pause)(?: la musique| la chanson| spotify)?$/.test(normalized)) {
+      if (audioPlaybackRef.current) {
+        try { await audioPlaybackRef.current.pauseAsync(); confirmReply('Je mets en pause la lecture audio de HANI’S DIARY.'); }
+        catch (error) { confirmReply('Je ne peux pas mettre en pause la lecture en cours.'); }
+      } else {
+        confirmReply('Pour mettre Spotify en pause, utilise les commandes du lecteur Android ou de Spotify. HANI AI ne peut pas piloter à distance une autre application sans service Android dédié.');
+      }
+      return true;
+    }
+    if (/^(?:reprends|reprendre|continue|relance)(?: la musique| la chanson| la lecture| spotify)?$/.test(normalized)) {
+      if (audioPlaybackRef.current) {
+        try { await audioPlaybackRef.current.playAsync(); confirmReply('Je reprends la lecture audio de HANI’S DIARY.'); }
+        catch (error) { confirmReply('Je ne peux pas reprendre cette lecture audio.'); }
+      } else {
+        confirmReply('Pour reprendre Spotify, utilise le bouton Lecture de ton lecteur Android. Le contrôle à distance d’une autre application nécessite un service Android dédié.');
+      }
+      return true;
+    }
+    if (/^(?:chanson suivante|morceau suivant|piste suivante|suivant)$/.test(normalized)) {
+      confirmReply('Pour passer à la chanson suivante dans Spotify, utilise le bouton Suivant du lecteur Android. HANI AI ne peut pas encore envoyer cette commande à une autre application.');
+      return true;
+    }
+
+    const deviceAppMatch = normalized.match(/^(?:ouvre|lance|demarre|va sur|ouvre moi|lance moi) (?:l application |l appli |application |appli |le |la |l )?(whatsapp|what s app|youtube|facebook|instagram|chrome|navigateur|telephone|appareil photo|camera|galerie du telephone|messages|sms|cartes|google maps|telegram|tiktok|gmail|google|play store|spotify|chatgpt|drive|google drive|calendrier|agenda|contacts|horloge|calculatrice|wattpad)$/);
     if (deviceAppMatch) {
       const target = deviceAppMatch[1];
       if (target === 'appareil photo' || target === 'camera') {
@@ -737,6 +793,7 @@ export default function App() {
         'google': ['google://', 'https://www.google.com/'],
         'play store': ['market://', 'https://play.google.com/store'],
         'spotify': ['spotify://', 'https://open.spotify.com/'],
+        'wattpad': ['wattpad://', 'https://www.wattpad.com/'],
         'chatgpt': ['chatgpt://', 'https://chatgpt.com/'],
         'drive': ['googledrive://', 'https://drive.google.com/'],
         'google drive': ['googledrive://', 'https://drive.google.com/'],
@@ -1778,6 +1835,7 @@ export default function App() {
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: themePalette.background }]}>
       <StatusBar barStyle="dark-content" backgroundColor={themePalette.background} />
+      {torchEnabled && <CameraView style={styles.torchCamera} facing="back" enableTorch active onCameraReady={() => {}} />}
       <View style={[styles.main, { backgroundColor: themePalette.background }]}>{screens[tab]()}</View>
       <Modal visible={drawerVisible} animationType="none" transparent onRequestClose={() => setDrawerVisible(false)}>
         <View style={styles.drawerBackdrop}>
@@ -1926,7 +1984,7 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  safe:{flex:1,backgroundColor:PALE}, main:{flex:1}, page:{flex:1},content:{paddingHorizontal:16,paddingTop:18,paddingBottom:34,flexGrow:1},
+  safe:{flex:1,backgroundColor:PALE}, torchCamera:{position:'absolute',top:0,left:0,width:3,height:3,opacity:0}, main:{flex:1}, page:{flex:1},content:{paddingHorizontal:16,paddingTop:18,paddingBottom:34,flexGrow:1},
   launchScreen:{flex:1,backgroundColor:'#24131D',alignItems:'center',justifyContent:'center',overflow:'hidden'},
   launchStars:{...StyleSheet.absoluteFillObject},
   launchStar:{position:'absolute',fontSize:16,color:'#F6C6D9',opacity:0.8},
