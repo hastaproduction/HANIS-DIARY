@@ -187,6 +187,9 @@ export default function App() {
   const [speakingMessageId, setSpeakingMessageId] = useState(null);
   const [autoSpeak, setAutoSpeak] = useState(true);
   const [continuousConversation, setContinuousConversation] = useState(false);
+  const [voiceStudioVisible, setVoiceStudioVisible] = useState(false);
+  const [availableSpeechVoices, setAvailableSpeechVoices] = useState([]);
+  const [voiceSettings, setVoiceSettings] = useState({ voice: null, language: 'fr-FR', rate: 0.94, pitch: 1.02, tone: 'douce' });
   const [voiceFinalTranscript, setVoiceFinalTranscript] = useState('');
   const continuousConversationRef = useRef(false);
   useEffect(() => { continuousConversationRef.current = continuousConversation; }, [continuousConversation]);
@@ -347,6 +350,7 @@ export default function App() {
   useEffect(() => {
     if (authMode !== 'unlocked') return undefined;
     const onHardwareBack = () => {
+      if (voiceStudioVisible) { setVoiceStudioVisible(false); return true; }
       if (summaryModalVisible) { setSummaryModalVisible(false); return true; }
       if (memoryModalVisible) { setMemoryModalVisible(false); return true; }
       if (reminderModalVisible) { setReminderModalVisible(false); return true; }
@@ -363,17 +367,18 @@ export default function App() {
     };
     const subscription = BackHandler.addEventListener('hardwareBackPress', onHardwareBack);
     return () => subscription.remove();
-  }, [authMode, memoryModalVisible, summaryModalVisible, reminderModalVisible, selectedStory, drawerVisible, tab, tabHistory]);
+  }, [authMode, memoryModalVisible, summaryModalVisible, reminderModalVisible, voiceStudioVisible, selectedStory, drawerVisible, tab, tabHistory]);
   useEffect(() => {
     const restoreHaniMemory = async () => {
       try {
-        const [savedChat, savedMemory, savedDiaryContext, savedAutoSpeak, savedContinuousConversation, savedSessions] = await Promise.all([
+        const [savedChat, savedMemory, savedDiaryContext, savedAutoSpeak, savedContinuousConversation, savedSessions, savedVoiceSettings] = await Promise.all([
           AsyncStorage.getItem('hani_ai_chat_history'),
           AsyncStorage.getItem('hani_ai_personal_memory'),
           AsyncStorage.getItem('hani_ai_use_diary_context'),
           AsyncStorage.getItem('hani_ai_auto_speak'),
           AsyncStorage.getItem('hani_ai_continuous_conversation'),
-          AsyncStorage.getItem('hani_ai_saved_conversations')
+          AsyncStorage.getItem('hani_ai_saved_conversations'),
+          AsyncStorage.getItem('hani_ai_voice_settings')
         ]);
         if (savedChat) {
           const parsed = JSON.parse(savedChat);
@@ -387,6 +392,12 @@ export default function App() {
         setUseDiaryContext(savedDiaryContext === 'true');
         setAutoSpeak(savedAutoSpeak !== 'false');
         setContinuousConversation(savedContinuousConversation === 'true');
+        if (savedVoiceSettings) {
+          try {
+            const parsedVoiceSettings = JSON.parse(savedVoiceSettings);
+            if (parsedVoiceSettings && typeof parsedVoiceSettings === 'object') setVoiceSettings(current => ({ ...current, ...parsedVoiceSettings }));
+          } catch (error) {}
+        }
       } catch (error) {
         setChatError('La mémoire locale n’a pas pu être restaurée.');
       } finally {
@@ -567,6 +578,36 @@ export default function App() {
     ]);
   };
 
+  const updateVoiceSettings = async (patch) => {
+    const next = { ...voiceSettings, ...patch };
+    setVoiceSettings(next);
+    try { await AsyncStorage.setItem('hani_ai_voice_settings', JSON.stringify(next)); }
+    catch (error) { Alert.alert('Studio vocal', 'Impossible d’enregistrer ce réglage sur ce téléphone.'); }
+  };
+
+  const openVoiceStudio = async () => {
+    setDrawerVisible(false);
+    setVoiceStudioVisible(true);
+    try {
+      const voices = await Speech.getAvailableVoicesAsync();
+      setAvailableSpeechVoices(Array.isArray(voices) ? voices : []);
+    } catch (error) {
+      setAvailableSpeechVoices([]);
+    }
+  };
+
+  const previewHaniVoice = async () => {
+    try {
+      await Speech.stop();
+      Speech.speak('Bonjour, je suis HANI. Voici ma voix actuelle. Tu peux modifier mon timbre, mon rythme et ma manière de te répondre.', {
+        language: voiceSettings.language || 'fr-FR',
+        voice: voiceSettings.voice || undefined,
+        rate: voiceSettings.rate,
+        pitch: voiceSettings.pitch
+      });
+    } catch (error) { Alert.alert('Studio vocal', 'La prévisualisation vocale est indisponible.'); }
+  };
+
   const stopHaniSpeech = async () => {
     try { await Speech.stop(); } catch (error) {}
     setSpeakingMessageId(null);
@@ -583,9 +624,10 @@ export default function App() {
       await Speech.stop();
       setSpeakingMessageId(messageId);
       Speech.speak(cleanText, {
-        language: 'fr-FR',
-        rate: 0.94,
-        pitch: 1.02,
+        language: voiceSettings.language || 'fr-FR',
+        voice: voiceSettings.voice || undefined,
+        rate: voiceSettings.rate,
+        pitch: voiceSettings.pitch,
         onDone: () => {
           setSpeakingMessageId(null);
           if (continuousConversationRef.current) {
@@ -782,7 +824,15 @@ export default function App() {
       const diaryContext = useDiaryContext
         ? 'EXTRAITS DU JOURNAL QUE L’UTILISATRICE A AUTORISÉ À UTILISER POUR CET ÉCHANGE :\n' + entries.slice(0, 5).map(item => (item.date || '') + ' — ' + (item.title || 'Souvenir') + ' : ' + (item.text || '').slice(0, 700)).join('\n') + '\n\n'
         : '';
-      const result = await chat.sendMessage(memoryContext + diaryContext + message);
+      const toneInstructions = {
+        douce: 'Ton de réponse : doux, chaleureux, délicat et rassurant, sans être excessivement affectueux.',
+        professionnelle: 'Ton de réponse : professionnel, clair, précis et respectueux.',
+        joyeuse: 'Ton de réponse : positif, vivant, encourageant et naturellement enthousiaste.',
+        mysterieuse: 'Ton de réponse : calme, imagé et légèrement cinématographique, sans devenir obscur.',
+        directe: 'Ton de réponse : direct, concis et pratique, sans détour inutile.'
+      };
+      const toneContext = 'PERSONNALITÉ VOCALE ET STYLE DE HANI : ' + (toneInstructions[voiceSettings.tone] || toneInstructions.douce) + ' Adapte uniquement la formulation, jamais les faits ni la fiabilité.\n\n';
+      const result = await chat.sendMessage(toneContext + memoryContext + diaryContext + message);
       const reply = cleanHaniReply(result.response.text());
       if (!reply || typeof reply !== 'string') throw new Error('Réponse invalide de Gemini.');
       const replyId = String(Date.now()) + '-ai';
@@ -812,6 +862,49 @@ export default function App() {
       AsyncStorage.setItem('hani_ai_chat_history', JSON.stringify(nextMessages.filter(item => item.id !== 'welcome').slice(-60))).catch(() => {});
       if (autoSpeak) speakHaniReply(message, assistantItem.id);
     };
+
+    // Réglages vocaux et styles : commandes exécutées localement, sans appel à Gemini.
+    const toneCommands = [
+      { pattern: /^(?:parle|sois) (?:plus )?(?:doucement|douce)$|^adopte un ton doux$/, tone: 'douce', label: 'doux et chaleureux' },
+      { pattern: /^(?:adopte|prends) un ton professionnel$|^parle professionnellement$/, tone: 'professionnelle', label: 'professionnel' },
+      { pattern: /^(?:sois|parle de maniere) joyeuse$|^prends un ton joyeux$/, tone: 'joyeuse', label: 'joyeux et encourageant' },
+      { pattern: /^(?:prends|adopte) un ton mysterieux$|^parle comme au cinema$/, tone: 'mysterieuse', label: 'mystérieux et cinématographique' },
+      { pattern: /^(?:sois|parle de maniere) directe$|^reponse concise$/, tone: 'directe', label: 'direct et concis' },
+      { pattern: /^(?:reviens|retourne) (?:a|au) (?:ton )?(?:ton )?ton normal$|^voix normale$/, tone: 'douce', label: 'normal et doux' }
+    ];
+    const requestedTone = toneCommands.find(item => item.pattern.test(normalized));
+    if (requestedTone) {
+      await updateVoiceSettings({ tone: requestedTone.tone });
+      confirmReply('D’accord. J’adopte désormais un ton ' + requestedTone.label + '.');
+      return true;
+    }
+    if (/^(?:parle|mets ta voix) (?:plus )?(?:lentement|doucement)$/.test(normalized)) {
+      await updateVoiceSettings({ rate: Math.max(0.65, Number((voiceSettings.rate - 0.12).toFixed(2))) });
+      confirmReply('Je ralentis mon débit vocal.');
+      return true;
+    }
+    if (/^(?:parle|mets ta voix) (?:plus )?(?:vite|rapidement)$/.test(normalized)) {
+      await updateVoiceSettings({ rate: Math.min(1.35, Number((voiceSettings.rate + 0.12).toFixed(2))) });
+      confirmReply('J’accélère légèrement mon débit vocal.');
+      return true;
+    }
+    if (/^(?:ouvre|affiche|montre)(?: moi)? (?:le )?(?:studio vocal|les reglages vocaux|les parametres vocaux)$/.test(normalized)) {
+      openVoiceStudio();
+      confirmReply('J’ouvre mon Studio vocal. Tu pourras choisir une voix disponible sur ce téléphone.');
+      return true;
+    }
+    if (/^(?:voix|parle) (?:masculine|d homme)$/.test(normalized)) {
+      const match = availableSpeechVoices.find(item => /male|homme|masculin/i.test([item.name, item.identifier].join(' ')) && (!item.language || item.language.toLowerCase().startsWith('fr')));
+      if (match) { await updateVoiceSettings({ voice: match.identifier, language: match.language || 'fr-FR' }); confirmReply('J’ai sélectionné la voix masculine disponible : ' + match.name + '.'); }
+      else { confirmReply('Je ne trouve pas de voix masculine française installée. Ouvre le Studio vocal pour voir les voix disponibles sur ton téléphone.'); openVoiceStudio(); }
+      return true;
+    }
+    if (/^(?:voix|parle) (?:feminine|de femme)$/.test(normalized)) {
+      const match = availableSpeechVoices.find(item => /female|femme|feminin/i.test([item.name, item.identifier].join(' ')) && (!item.language || item.language.toLowerCase().startsWith('fr')));
+      if (match) { await updateVoiceSettings({ voice: match.identifier, language: match.language || 'fr-FR' }); confirmReply('J’ai sélectionné la voix féminine disponible : ' + match.name + '.'); }
+      else { confirmReply('Je ne trouve pas de voix féminine française identifiée sur ce téléphone. Ouvre le Studio vocal pour choisir parmi les voix installées.'); openVoiceStudio(); }
+      return true;
+    }
 
     // Mémoire personnelle : consultation et oubli à la demande, sans envoyer ces commandes à Gemini.
     if (/^(?:qu est ce que tu sais de moi|que sais tu de moi|qu est ce que tu as retenu|montre|affiche|lis|consulte) (?:sur moi|ma memoire|tes souvenirs sur moi)?$/.test(normalized) ||
@@ -2123,6 +2216,7 @@ export default function App() {
                 <Pressable style={styles.drawerAction} onPress={startNewConversation}><Text style={styles.drawerActionIcon}>＋</Text><Text style={styles.drawerActionText}>Nouvelle conversation</Text></Pressable>
                 <Pressable style={styles.drawerAction} onPress={() => { setDrawerVisible(false); setChatHistoryVisible(true); }}><Text style={styles.drawerActionIcon}>◷</Text><Text style={styles.drawerActionText}>Mes conversations</Text><Text style={styles.drawerActionCount}>{chatSessions.length}</Text></Pressable>
                 <Text style={styles.drawerSectionTitle}>RÉGLAGES DE HANI AI</Text>
+                <Pressable style={styles.drawerAction} onPress={openVoiceStudio}><Text style={styles.drawerActionIcon}>🎙️</Text><Text style={styles.drawerActionText}>Studio vocal HANI</Text><Text style={styles.drawerActionCount}>›</Text></Pressable>
                 <View style={styles.drawerSettingRow}>
                   <View style={styles.drawerSettingText}>
                     <Text style={styles.drawerSettingTitle}>Lecture vocale automatique</Text>
@@ -2170,6 +2264,29 @@ export default function App() {
             ))}
           </View>
         </View>
+      </Modal>
+      <Modal visible={voiceStudioVisible} animationType="slide" transparent onRequestClose={() => setVoiceStudioVisible(false)}>
+        <View style={styles.modalBackdrop}><View style={styles.memorySheet}>
+          <Pressable style={styles.close} onPress={() => setVoiceStudioVisible(false)}><Text style={styles.closeText}>Fermer ✕</Text></Pressable>
+          <Text style={styles.storyTitle}>Studio vocal HANI 🎙️</Text>
+          <Text style={styles.body}>Les voix proposées dépendent du moteur vocal Android et des langues installées sur ton téléphone.</Text>
+          <ScrollView style={{ maxHeight: 420 }} keyboardShouldPersistTaps="handled">
+            <Text style={styles.drawerSectionTitle}>STYLE DE RÉPONSE</Text>
+            {[
+              { id: 'douce', label: 'Douce et chaleureuse' }, { id: 'professionnelle', label: 'Professionnelle' },
+              { id: 'joyeuse', label: 'Joyeuse et encourageante' }, { id: 'mysterieuse', label: 'Mystérieuse / cinématique' }, { id: 'directe', label: 'Directe et concise' }
+            ].map(item => <Pressable key={item.id} onPress={() => updateVoiceSettings({ tone: item.id })} style={[styles.drawerSettingRow, voiceSettings.tone === item.id && { backgroundColor: PINK, borderColor: '#D88EAC' }]}><Text style={[styles.drawerSettingTitle, { flex: 1 }]}>{item.label}</Text><Text style={styles.drawerSettingTitle}>{voiceSettings.tone === item.id ? '✓' : 'Choisir'}</Text></Pressable>)}
+            <Text style={styles.drawerSectionTitle}>VOIX INSTALLÉES</Text>
+            <Pressable onPress={async () => { try { const voices = await Speech.getAvailableVoicesAsync(); setAvailableSpeechVoices(Array.isArray(voices) ? voices : []); } catch (error) { Alert.alert('Voix', 'Impossible de lire les voix installées.'); } }} style={styles.entryEditButton}><Text style={styles.entryEditText}>Actualiser les voix du téléphone</Text></Pressable>
+            {availableSpeechVoices.filter(item => !item.language || item.language.toLowerCase().startsWith('fr')).map(item => <Pressable key={item.identifier} onPress={() => updateVoiceSettings({ voice: item.identifier, language: item.language || 'fr-FR' })} style={[styles.drawerSettingRow, voiceSettings.voice === item.identifier && { backgroundColor: PINK, borderColor: '#D88EAC' }]}><View style={{ flex: 1 }}><Text style={styles.drawerSettingTitle}>{item.name || item.identifier}</Text><Text style={styles.drawerSettingDescription}>{item.language || 'Langue non précisée'}{item.quality ? ' · ' + item.quality : ''}</Text></View><Text style={styles.drawerSettingTitle}>{voiceSettings.voice === item.identifier ? '✓' : 'Choisir'}</Text></Pressable>)}
+            {!availableSpeechVoices.length && <Text style={styles.body}>Aucune liste de voix chargée. Appuie sur « Actualiser les voix » pour détecter les voix installées.</Text>}
+            <Text style={styles.drawerSectionTitle}>RYTHME ET TIMBRE</Text>
+            <View style={styles.drawerSettingRow}><View style={{ flex: 1 }}><Text style={styles.drawerSettingTitle}>Vitesse : {voiceSettings.rate.toFixed(2)}</Text><Text style={styles.drawerSettingDescription}>Plus lent ou plus rapide</Text></View><Pressable onPress={() => updateVoiceSettings({ rate: Math.max(0.65, Number((voiceSettings.rate - 0.1).toFixed(2))) })} style={styles.musicControl}><Text style={styles.musicControlText}>−</Text></Pressable><Pressable onPress={() => updateVoiceSettings({ rate: Math.min(1.35, Number((voiceSettings.rate + 0.1).toFixed(2))) })} style={styles.musicControl}><Text style={styles.musicControlText}>＋</Text></Pressable></View>
+            <View style={styles.drawerSettingRow}><View style={{ flex: 1 }}><Text style={styles.drawerSettingTitle}>Hauteur : {voiceSettings.pitch.toFixed(2)}</Text><Text style={styles.drawerSettingDescription}>Timbre plus grave ou plus aigu</Text></View><Pressable onPress={() => updateVoiceSettings({ pitch: Math.max(0.7, Number((voiceSettings.pitch - 0.1).toFixed(2))) })} style={styles.musicControl}><Text style={styles.musicControlText}>−</Text></Pressable><Pressable onPress={() => updateVoiceSettings({ pitch: Math.min(1.4, Number((voiceSettings.pitch + 0.1).toFixed(2))) })} style={styles.musicControl}><Text style={styles.musicControlText}>＋</Text></Pressable></View>
+            <Pressable style={styles.primaryButton} onPress={previewHaniVoice}><Text style={styles.primaryText}>▶ Écouter un aperçu</Text></Pressable>
+            <Pressable style={styles.entryCancelButton} onPress={() => updateVoiceSettings({ voice: null, language: 'fr-FR', rate: 0.94, pitch: 1.02, tone: 'douce' })}><Text style={styles.entryEditText}>Rétablir les réglages par défaut</Text></Pressable>
+          </ScrollView>
+        </View></View>
       </Modal>
       <Modal visible={vaultModalVisible} animationType="slide" transparent onRequestClose={() => { setVaultModalVisible(false); setVaultUnlocked(false); }}>
         <View style={styles.modalBackdrop}><View style={styles.memorySheet}>
