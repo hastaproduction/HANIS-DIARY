@@ -2249,9 +2249,14 @@ export default function App() {
           {screens[tab]()}
         </KeyboardAvoidingView>
       ) : (
-        <View style={[styles.main, { backgroundColor: themePalette.background }]}>
+        <KeyboardAvoidingView
+          style={[styles.main, { backgroundColor: themePalette.background }]}
+          behavior="height"
+          enabled={tab === 'HANI AI'}
+          keyboardVerticalOffset={0}
+        >
           {screens[tab]()}
-        </View>
+        </KeyboardAvoidingView>
       )}
       <Modal visible={drawerVisible} animationType="none" transparent onRequestClose={() => setDrawerVisible(false)}>
         <View style={styles.drawerBackdrop}>
