@@ -2252,7 +2252,7 @@ export default function App() {
         <KeyboardAvoidingView
           style={[styles.main, { backgroundColor: themePalette.background }]}
           behavior="height"
-          enabled={tab === 'HANI AI'}
+          enabled={tab === 'HANI AI' || tab === 'Journal'}
           keyboardVerticalOffset={0}
         >
           {screens[tab]()}
