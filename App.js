@@ -1845,7 +1845,12 @@ export default function App() {
       <TextInput
         ref={journalDraftInputRef}
         value={draft}
-        onChangeText={setDraft}
+        onChangeText={value => {
+          setDraft(value);
+          if (draftInputHeight >= 320) {
+            setTimeout(() => journalDraftInputRef.current?.scrollToEnd?.({ animated: false }), 40);
+          }
+        }}
         placeholder="Raconte ta journée, tes pensées, tes petites victoires..."
         placeholderTextColor="#A98796"
         multiline
@@ -1859,7 +1864,11 @@ export default function App() {
         }}
         onContentSizeChange={event => {
           const contentHeight = event.nativeEvent.contentSize.height + 24;
-          setDraftInputHeight(Math.max(155, Math.min(320, contentHeight)));
+          const nextHeight = Math.max(155, Math.min(320, contentHeight));
+          setDraftInputHeight(nextHeight);
+          if (contentHeight > 320) {
+            setTimeout(() => journalDraftInputRef.current?.scrollToEnd?.({ animated: false }), 40);
+          }
         }}
         style={[styles.input, styles.textArea, { height: draftInputHeight }]}
         accessibilityLabel="Texte de mon journal"
